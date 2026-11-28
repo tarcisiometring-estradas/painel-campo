@@ -634,21 +634,32 @@ $("#b-lst").onclick=()=>{const L=[...NOTAS,...OUTRAS].sort((a,b)=>b.em-a.em);
     $("#x-sim").onclick=async()=>{if(TRI.on&&TRI.mapa===M.id){triParar();TRI.on=false;triEsquecer();}for(const n of NOTAS)await dbDel("notas",n.id);await dbDel("mapas",M.id);fechar();$("#v-x").onclick();aviso("Mapa apagado.");};};};
 
 /* ================= exportar (WhatsApp / e-mail) — nunca para o painel ================= */
-function kml(){const e=s=>esc(s);const kc=(c,a)=>{c=(c||"#C0492F").replace("#","");return ((a||"ff")+c.slice(4,6)+c.slice(2,4)+c.slice(0,2)).toLowerCase();};
-  const pl=NOTAS.map((n,i)=>{const cs=S=>S.map(p=>`${p[1]},${p[0]},0`).join(" ");const cor=corDe(n);
+function kml(ref,LL){ref=ref||{};const ORD=LL||NOTAS;const e=s=>esc(s);const kc=(c,a)=>{c=(c||"#C0492F").replace("#","");return ((a||"ff")+c.slice(4,6)+c.slice(2,4)+c.slice(0,2)).toLowerCase();};
+  const pl=ORD.map((n,i)=>{const PN="P"+String(i+1).padStart(2,"0")+" ";const IM=(ref[n.id]||[]).map(u=>`<img src="${u}" width="480"/>`).join("<br/>");const cs=S=>S.map(p=>`${p[1]},${p[0]},0`).join(" ");const cor=corDe(n);
   const geo=n.tipo==="ponto"?`<Point><coordinates>${cs(n.pts)}</coordinates></Point>`:n.tipo==="area"?`<Polygon><outerBoundaryIs><LinearRing><coordinates>${cs(n.pts)} ${n.pts[0][1]},${n.pts[0][0]},0</coordinates></LinearRing></outerBoundaryIs></Polygon>`:
     (S=>S.length>1?`<MultiGeometry>${S.map(x=>`<LineString><tessellate>1</tessellate><coordinates>${cs(x)}</coordinates></LineString>`).join("")}</MultiGeometry>`:`<LineString><tessellate>1</tessellate><coordinates>${cs(S[0])}</coordinates></LineString>`)(segsDe(n));
   const st=n.tipo==="ponto"?`<IconStyle><color>${kc(cor)}</color></IconStyle>`:`<LineStyle><color>${kc(cor)}</color><width>${espDe(n)}</width></LineStyle>`+(n.tipo==="area"?`<PolyStyle><color>${kc(cor,"40")}</color></PolyStyle>`:"");
-  return `<Placemark><name>${e((n.tipo==="ponto"&&n.sim?n.sim+" ":"")+(n.nome||ICO[n.tipo]))}</name><description>${e([resumo(n),n.obs,quando(n.em),fotosDe(n).length?fotosDe(n).length+" foto(s)":""].filter(Boolean).join(" · "))}</description><Style>${st}</Style>${geo}</Placemark>`;}).join("");
+  return `<Placemark><name>${e(PN+(n.tipo==="ponto"&&n.sim?n.sim+" ":"")+(n.nome||n.obs||ICO[n.tipo]))}</name><description><![CDATA[${esc([resumo(n),n.obs,quando(n.em)].filter(Boolean).join(" · "))}${IM?"<br/>"+IM:""}]]></description><Style>${st}</Style>${geo}</Placemark>`;}).join("");
   return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${e(M.nome)} – minhas anotações</name>${pl}</Document></kml>`;}
 function texto(){return `${M.nome} – minhas anotações\n\n`+NOTAS.map(n=>`${ICO[n.tipo]} ${n.nome||"Ponto"}: ${resumo(n)}${n.obs?" – "+n.obs:""}${n.tipo==="ponto"?`\n   https://maps.google.com/?q=${n.pts[0][0].toFixed(6)},${n.pts[0][1].toFixed(6)}`:""}`).join("\n");}
-async function exportar(){const nome=(M.nome.replace(/[^\w\- ]+/g,"").trim()||"mapa")+" - anotacoes";const arq=new File([kml()],nome+".kml",{type:"application/vnd.google-earth.kml+xml"});
-  const fotos=NOTAS.flatMap(n=>fotosDe(n).map((f,k)=>({n,f,k}))).map((x,i)=>new File([x.f],`${(x.n.nome||"ponto").replace(/[^\w\- ]+/g,"")}_${i+1}.jpg`,{type:"image/jpeg"}));
-  const files=[arq,...fotos];
-  if(window.EstradasApp){const b64=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.readAsDataURL(arq);});window.EstradasApp.compartilhar(arq.name,b64,"application/vnd.google-earth.kml+xml",texto());return;}
-  try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:nome,text:texto()});return;}}catch(e){if(e&&e.name==="AbortError")return;}
-  try{if(navigator.share){await navigator.share({title:nome,text:texto()});return;}}catch(e){if(e&&e.name==="AbortError")return;}
-  const a=document.createElement("a");a.href=URL.createObjectURL(arq);a.download=arq.name;document.body.appendChild(a);a.click();a.remove();aviso("Arquivo .kml baixado. Mande pelo WhatsApp ou e-mail.",5000);}
+/* exportar: um .zip só, com o KML, TODAS as fotos (nome = nº do ponto + legenda) e a planilha de legendas */
+function carregarZip(){return window.JSZip?Promise.resolve():new Promise((ok,er)=>{const sc=document.createElement("script");sc.src="lib/jszip.min.js";sc.onload=ok;sc.onerror=er;document.head.appendChild(sc);});}
+async function exportar(){const nome=(M.nome.replace(/[^\w\- ]+/g,"").trim()||"mapa")+" - anotacoes";
+  aviso("Preparando o arquivo com as fotos…",30000);
+  try{await carregarZip();}catch(e){aviso("Sem internet para preparar o pacote. Tente com sinal.",6000);return;}
+  const L=[...NOTAS].sort((a,b)=>(a.em||0)-(b.em||0));const lim=t=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\w\- ]+/g,"").trim().replace(/\s+/g,"_").slice(0,40);
+  const z=new JSZip(),F=z.folder("fotos");const linhas=[["Ponto","Data/hora","Tipo","Legenda","Observação","Latitude","Longitude","Fotos"]];const ref={};let nf=0;
+  L.forEach((n,i)=>{const P="P"+String(i+1).padStart(2,"0");const leg=n.nome||n.obs||"";ref[n.id]=[];
+    fotosDe(n).forEach((f,k)=>{const fn=`${P}_${k+1}${leg?"_"+lim(leg):""}.jpg`;F.file(fn,f);ref[n.id].push("fotos/"+fn);nf++;});
+    const c=n.pts&&n.pts[0]||[];linhas.push([P,quando(n.em),n.tipo,n.nome||"",n.obs||"",n.tipo==="ponto"?(+c[0]).toFixed(6):"",n.tipo==="ponto"?(+c[1]).toFixed(6):"",ref[n.id].length]);});
+  z.file(nome+".kml",kml(ref,L));
+  z.file("legendas.csv","\ufeff"+linhas.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\r\n"));
+  const blob=await z.generateAsync({type:"blob",compression:"STORE"});const arq=new File([blob],nome+".zip",{type:"application/zip"});
+  const txt=`${M.nome} – ${L.length} anotações, ${nf} fotos. Arquivo .zip: abra e veja a pasta "fotos" e a planilha "legendas".`;
+  aviso(`Pronto: ${L.length} anotações e ${nf} fotos no arquivo.`,4000);
+  if(window.EstradasApp){const b64=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.readAsDataURL(arq);});window.EstradasApp.compartilhar(arq.name,b64,"application/zip",txt);return;}
+  try{if(navigator.canShare&&navigator.canShare({files:[arq]})){await navigator.share({files:[arq],title:nome,text:txt});return;}}catch(e){if(e&&e.name==="AbortError")return;}
+  const a=document.createElement("a");a.href=URL.createObjectURL(arq);a.download=arq.name;document.body.appendChild(a);a.click();a.remove();aviso("Arquivo .zip baixado (KML + fotos + legendas).",5000);}
 
 /* ================= iniciar ================= */
 addEventListener("resize",()=>{if(M&&VB)aplicar();});
