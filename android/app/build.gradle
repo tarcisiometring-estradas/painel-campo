@@ -6,8 +6,8 @@ android {
     applicationId 'br.com.malhamaps.app'
     minSdk 24
     targetSdk 36
-    versionCode 9
-    versionName '1.8'
+    versionCode 10
+    versionName '1.9'
   }
   signingConfigs {
     fixo {
@@ -28,4 +28,7 @@ android {
     targetCompatibility JavaVersion.VERSION_17
   }
 }
-dependencies { implementation 'androidx.core:core:1.13.1' }
+dependencies {
+  implementation 'androidx.core:core:1.13.1'
+  implementation 'androidx.car.app:app:1.4.0'
+}

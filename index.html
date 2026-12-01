@@ -229,7 +229,7 @@ const DB={db:null,
   async por(p){const d=await this.abrir();if(!d)throw new Error("sem banco");return new Promise((ok,er)=>{const t=d.transaction("pontos","readwrite");t.objectStore("pontos").put(p);t.oncomplete=ok;t.onerror=()=>er(t.error);});},
   async tirar(id){const d=await this.abrir();if(!d)return;return new Promise(ok=>{const t=d.transaction("pontos","readwrite");t.objectStore("pontos").delete(id);t.oncomplete=ok;t.onerror=ok;});}};
 let PONTOS=[];
-async function carregarPontos(){PONTOS=await DB.todos();PONTOS.sort((a,b)=>b.em.localeCompare(a.em));}
+async function carregarPontos(){PONTOS=await DB.todos();PONTOS.sort((a,b)=>b.em.localeCompare(a.em));if(typeof carroEnviar==="function")carroEnviar();}
 /* BO (ocorrências): lista base + o que o supervisor for acrescentando (fica no celular; a lista oficial vem nas próximas versões) */
 const TIPOS0=["Buraco","Erosão","Voçoroca","Atoleiro","Bueiro / tubo","Mata-burro","Ponte","Árvore caída","Sinalização","Vizinho","Porteira / cerca","Outro"];
 const TIPOS_EXTRA=LS.get("pia_bo_extra",[]);
@@ -1032,7 +1032,7 @@ let SIT=null;
 function aplicarSit(){if(!DADOS||!SIT||!SIT.mapas)return;DADOS.fazendas.forEach(f=>f.mapas.forEach(m=>{const S=SIT.mapas[f.cod]||{};const k=(m.acesso?"A":"I");const s=m.fin==="implantacao"?(S[k+"i"]||S[k]):S[k];if(!s)return;
   m.trechos.forEach(t=>{const v=s[t.n];if(v){t.st=v[0];t.partes=v[1]||[];t.fin=v[2]||"";}});}));}
 async function buscarSit(forcar){try{const r=await fetch("dados/situacao.json"+(forcar?"?t="+Date.now():""),{cache:forcar?"no-store":"default"});if(!r.ok)return false;const d=await COFRE.json(r);
-  const mudou=!SIT||d.em!==SIT.em;SIT=d;if(mudou)aplicarSit();return mudou;}catch(e){return false;}}
+  const mudou=!SIT||d.em!==SIT.em;SIT=d;if(mudou){aplicarSit();if(typeof carroEnviar==="function")carroEnviar();}return mudou;}catch(e){return false;}}
 function dataSit(){if(!SIT||!SIT.em)return "";const d=new Date(SIT.em);return isNaN(d)?"":d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});}
 const finA=m=>m.fin||"abastecimento";let ETAPA=LS.get("etapa","");
 function fazEt(){return DADOS.fazendas.map(f=>({f,ms:f.mapas.filter(m=>!ETAPA||finA(m)===ETAPA)})).filter(x=>x.ms.length);}
@@ -1071,7 +1071,7 @@ window.addEventListener("online",()=>buscarDados(true));
 const PIN_H="7c14d3";function h(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return (x%0xffffff).toString(16).padStart(6,"0");}
 async function iniciar(){await carregarPontos();
   const r=await fetch("dados/mapas.json").catch(()=>null);if(!r||!r.ok){document.body.innerHTML='<div style="padding:24px">Abra o app uma vez com internet para baixar os mapas.</div>';return;}
-  try{DADOS=await COFRE.json(r);}catch(e){semChave(e);return;}await buscarSit(false);montarLista();const k=LISTA.findIndex(m=>m.id===LS.get("mapa",""));I=k>=0?k:0;desenhar();home();brHome();brFila().then(brBaixar);if(location.hash.startsWith("#ver="))verAbrir();
+  try{DADOS=await COFRE.json(r);}catch(e){semChave(e);return;}await buscarSit(false);montarLista();setTimeout(()=>{carroRecolher();carroEnviar();},1500);const k=LISTA.findIndex(m=>m.id===LS.get("mapa",""));I=k>=0?k:0;desenhar();home();brHome();brFila().then(brBaixar);if(location.hash.startsWith("#ver="))verAbrir();
   if(navigator.onLine)setTimeout(()=>buscarDados(true),2500);}
 function entrar(){$("#pin").style.display="none";iniciar();}
 /* mapas da empresa trancados: só abre para quem o supervisor liberou (a chave vem do servidor ao entrar) */
@@ -1136,6 +1136,19 @@ $("#mi-ok").onclick=()=>{const c=medCentro();let o="a mira";if(GPS.fix){const d=
 $("#mi-gps").onclick=()=>{if(!GPS.on){gpsLigar();aviso("Ligando o GPS…");return;}if(!GPS.fix){aviso("Esperando o sinal do GPS…");return;}PT_ALVO=[GPS.fix.lat,GPS.fix.lon,`sua posição (±${Math.round(GPS.fix.acc)} m)`];miraFechar();window.ptFazer();};
 function travaUI(){const b=$("#b-trava");b.textContent=TRAVA?"🔒":"↻";b.classList.toggle("on",TRAVA);b.setAttribute("aria-label",TRAVA?"Giro travado – toque para soltar":"Travar o giro do mapa");b.title=b.getAttribute("aria-label");}
 $("#b-trava").onclick=()=>{TRAVA=!TRAVA;try{localStorage.setItem("mapa_trava_giro",TRAVA?"1":"0");}catch(e){}if(TRAVA&&ANG){ANG=0;REG.on?rAplicar():aplicar();}travaUI();aviso(TRAVA?"Giro travado: o mapa fica com o norte para cima.":"Giro solto: gire com dois dedos.");};travaUI();
+/* ===== Android Auto (central do carro) =====
+   O celular deixa prontos para o carro os trechos de todas as fazendas (cor da situação, tracejado da rota de chuva) e os pontos marcados;
+   o que for marcado no carro (Buraco/Erosão/Ponto) entra aqui em Pontos marcados quando o app abre. */
+const CARRO_COR=st=>/^(pronto|g-ok)$/.test(st)?"#2E8B57":/^(agulhado|preparo|g-and)$/.test(st)?"#E0A100":/^(falta|g-zero)$/.test(st)?"#E58B83":"#A9ADA6";
+let carroT=0;
+function carroEnviar(){if(!window.EstradasApp||!EstradasApp.carroDados||!DADOS)return;clearTimeout(carroT);carroT=setTimeout(()=>{try{
+  const l=[];LISTA.forEach(m=>{if(!m.geo)return;const nome=m.nome+(m.acesso?" · Acesso":"");m.trechos.forEach(t=>{if(!t.pts||t.pts.length<2)return;const p=[];t.pts.forEach(q=>{const g=n2g(m,q[0],q[1]);p.push(+g[0].toFixed(6),+g[1].toFixed(6));});l.push({f:nome,n:t.n,c:CARRO_COR(t.st),k:t.fin==="cascalho"?1:0,p});});});
+  const pt=PONTOS.filter(x=>x.lat!=null).slice(0,400).map(x=>[+(+x.lat).toFixed(6),+(+x.lon).toFixed(6),x.tipo||"Ponto"]);
+  EstradasApp.carroDados(JSON.stringify({l,pt}));}catch(e){}},800);}
+async function carroRecolher(){if(!window.EstradasApp||!EstradasApp.carroPontos)return;let a=[];try{a=JSON.parse(EstradasApp.carroPontos()||"[]");}catch(e){return;}if(!a.length)return;
+  for(const [lat,lon,tipo,em] of a){const p={id:"p"+(em||Date.now()).toString(36)+Math.random().toString(36).slice(2,5),lat,lon,tipo:tipo||"Ponto",obs:"Marcado no carro",foto:null,fotos:[],vis:LS.get("pt_vis","geral"),fazenda:"",mapa:"",em:new Date(em||Date.now()).toISOString()};try{await DB.por(p);}catch(e){}}
+  await carregarPontos();try{aplicar();}catch(e){}aviso(`🚗 ${a.length} ponto(s) marcados no carro entraram em Pontos marcados. Toque no pino para pôr foto.`,7000);carroEnviar();}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){carroRecolher();carroEnviar();}});
 entrar();if(false){$("#pin").style.display="grid";const ok=()=>{if(h($("#pin-i").value.trim())===PIN_H){LS.set("pin_ok",true);entrar();}else{aviso("Código errado.");$("#pin-i").value="";}};$("#pin-ok").onclick=ok;$("#pin-i").onkeydown=e=>{if(e.key==="Enter")ok();};}
 </script>
 </body>
