@@ -133,6 +133,7 @@ textarea{width:100%;min-height:70px;padding:10px;border-radius:10px;border:1px s
 <div class="top"><div class="toprow"><button id="b-home" aria-label="Voltar ao início" title="Voltar ao início">← Início</button><select id="selm" aria-label="Fazenda"></select></div><div id="sub"></div><button id="b-cam2" class="campill" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5" opacity=".55"/></svg><span id="b-cam2t">Ver mapa oficial da empresa</span><b aria-hidden="true">▾</b></button></div>
 <div class="ctl">
   <button id="b-norte" aria-label="Voltar o norte para cima" title="Voltar o norte para cima" hidden><i style="display:block;font-style:normal;font-size:15px;line-height:1;color:#B5483B">▲<br><b style="font-size:11px;color:var(--ink)">N</b></i></button>
+  <button id="b-trava" aria-label="Travar o giro do mapa" title="Travar o giro do mapa" style="font-size:18px">↻</button>
   <button id="b-in" aria-label="Zoom +" title="Zoom +">＋</button>
   <button id="b-out" aria-label="Zoom −" title="Zoom −">－</button>
   <button id="b-fit" aria-label="Ver a fazenda inteira" title="Ver a fazenda inteira">⤢<span class="lb">Ver a fazenda inteira</span></button>
@@ -198,7 +199,7 @@ function gestoVB(st,v0,is,ps,r,wMin,wMax){const u0=v0.w/r.width;
   if(ps.length===1){const [dx,dy]=rot((ps[0][0]-is[0][0])*u0,(ps[0][1]-is[0][1])*u0,-ANG);return {...v0,x:v0.x-dx,y:v0.y-dy};}
   const d0=Math.hypot(is[0][0]-is[1][0],is[0][1]-is[1][1])||1,d1=Math.hypot(ps[0][0]-ps[1][0],ps[0][1]-ps[1][1])||1;
   const da=angN((Math.atan2(ps[1][1]-ps[0][1],ps[1][0]-ps[0][0])-Math.atan2(is[1][1]-is[0][1],is[1][0]-is[0][0]))/RAD);
-  if(!st.rotOn&&Math.abs(da)>12){st.rotOn=true;st.off=da>0?12:-12;}
+  if(!st.rotOn&&!TRAVA&&Math.abs(da)>12){st.rotOn=true;st.off=da>0?12:-12;}
   ANG=st.rotOn?angN(st.a0+da-st.off):st.a0;
   const m0=[(is[0][0]+is[1][0])/2,(is[0][1]+is[1][1])/2],m1=[(ps[0][0]+ps[1][0])/2,(ps[0][1]+ps[1][1])/2];
   const n0=s2m(v0,r,m0[0],m0[1],st.a0);const w=Math.min(Math.max(v0.w*d0/d1,wMin),wMax),h=w*raz(),u1=w/r.width;
@@ -353,8 +354,10 @@ document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest
 function info(){if(REG.on||VER)return;const m=M();const t=sel!=null?m.trechos.find(x=>x.n===sel):null;let h="";
   if(t)h=`<b>Trecho ${t.n}${m.acesso?" do acesso":""}</b> · ${esc(t.tipo)} · ${fmt(t.m)} m<br><span class="pill p-${t.st}">${ST_N[t.st]||t.st}</span> ${t.partes&&t.partes.length?esc(t.partes.join(" · ")):""}`+sobLinha(m,t);else{const sl=sobLinha(m,null);if(sl)h=sl;}
   if(GPS.on){const f=GPS.fix;let g=GPS.erro?esc(GPS.erro):!f?"Procurando o sinal do GPS…":"";
-    if(f){let best=null;for(const tr of m.trechos)for(const p of tr.pts){const d=dist([f.lat,f.lon],n2g(m,p[0],p[1]));if(!best||d<best.d)best={d,n:tr.n};}
-      g=`<b>Você está aqui</b> · ±${Math.round(f.acc)} m${best?` · mais perto: <b>T${best.n}</b> a ${fM(best.d)}`:""} <button class="btn" data-copia="1" style="min-height:34px;padding:0 10px">📋 Copiar coordenada</button>`;}
+    if(f){const pt=proxTrecho(m,f);let txt="";
+      if(pt){txt=` no <b>T${pt.at.n}</b>`+(pt.prox?` · próximo na sua direção: <b>T${pt.prox.n}</b> ➜ em ${fM(pt.ate)}`:GPS.hd==null?` · ande um pouco para eu ver o próximo trecho`:` · fim do trecho em ${fM(pt.ate)}`);}
+      else{let best=null;for(const tr of m.trechos)for(const p of tr.pts){const d=dist([f.lat,f.lon],n2g(m,p[0],p[1]));if(!best||d<best.d)best={d,n:tr.n};}if(best)txt=` · mais perto: <b>T${best.n}</b> a ${fM(best.d)}`;}
+      g=`<b>Você está</b>${txt.startsWith(" no")?txt:" aqui"+txt} · ±${Math.round(f.acc)} m <button class="btn" data-copia="1" style="min-height:34px;padding:0 10px">📋 Copiar coordenada</button>`;}
     h=(h?h+"<hr>":"")+g;}
   $("#info").innerHTML=h;$("#info").style.display=h?"block":"none";}
 function zoom(f,x,y){const m=M();const b=bbCont(m);if(VB.w*f>b.w*2.2&&REG.dados){irRegiao(true);return;}const w=Math.min(Math.max(VB.w*f,b.w/80),b.w*3),h=w*raz();if(x==null){x=VB.x+VB.w/2;y=VB.y+VB.h/2;}const kx=(x-VB.x)/VB.w,ky=(y-VB.y)/VB.h;VB={x:x-kx*w,y:y-ky*h,w,h};aplicar();}
@@ -362,15 +365,19 @@ const toN=(cx,cy)=>s2m(VB,sv().getBoundingClientRect(),cx,cy);
 
 /* ================= gestos ================= */
 let G=null,moveu=false;
+/* gestos: trava de giro (lembrada), duplo toque = ampliar, toque duplo segurando e arrastando = zoom com um dedo (para baixo amplia) */
+let TRAVA=(()=>{try{return localStorage.getItem("mapa_trava_giro")==="1";}catch(e){return false;}})();let ULT=null;
 const G0=()=>{G.v0={...VB};G.ini=new Map([...G.P].map(([k,v])=>[k,[...v]]));G.st.a0=ANG;if(G.st.rotOn)G.st.off=0;};
-sv().addEventListener("pointerdown",e=>{G=G||{P:new Map(),st:{rotOn:false,off:0}};G.P.set(e.pointerId,[e.clientX,e.clientY]);G0();if(G.P.size===1)moveu=false;GPS.toque=Date.now();});
+sv().addEventListener("pointerdown",e=>{G=G||{P:new Map(),st:{rotOn:false,off:0}};G.P.set(e.pointerId,[e.clientX,e.clientY]);G0();if(G.P.size===1)moveu=false;GPS.toque=Date.now();
+  if(G.P.size>1)G.z1=null;else if(ULT&&Date.now()-ULT.t<320&&Math.hypot(e.clientX-ULT.x,e.clientY-ULT.y)<40){G.z1={y:e.clientY,v0:{...VB},m:toN(e.clientX,e.clientY),mov:false};ULT=null;}});
 window.addEventListener("pointermove",e=>{if(!G||!G.P.has(e.pointerId))return;G.P.set(e.pointerId,[e.clientX,e.clientY]);const r=sv().getBoundingClientRect(),v0=G.v0,ps=[...G.P.values()],is=[...G.P.keys()].map(k=>G.ini.get(k));
+  if(G.z1&&ps.length===1){const dy=ps[0][1]-G.z1.y;if(Math.abs(dy)>6){G.z1.mov=true;moveu=true;if(GPS.seguir){GPS.seguir=false;GPS.auto=true;}}VB={...G.z1.v0};zoom(Math.exp(-dy/160),G.z1.m[0],G.z1.m[1]);e.preventDefault();return;}
   if(ps.length===1&&!moveu&&Math.hypot(ps[0][0]-is[0][0],ps[0][1]-is[0][1])<7)return;
   moveu=true;if(GPS.seguir){GPS.seguir=false;GPS.auto=true;}GPS.toque=Date.now();const b=bbCont(M());
   if(ps.length>=2){const d0=Math.hypot(is[0][0]-is[1][0],is[0][1]-is[1][1])||1,d1=Math.hypot(ps[0][0]-ps[1][0],ps[0][1]-ps[1][1])||1;if(v0.w*d0/d1>b.w*2.4&&REG.dados){G=null;irRegiao(true);return;}}
   VB=gestoVB(G.st,v0,is.slice(0,2),ps.slice(0,2),r,b.w/80,b.w*3);aplicar();
   e.preventDefault();},{passive:false});
-const fim=e=>{if(!G||!G.P.has(e.pointerId))return;G.P.delete(e.pointerId);if(G.P.size)G0();else{G=null;gestoFim();}};
+const fim=e=>{if(!G||!G.P.has(e.pointerId))return;const z=G.z1;G.P.delete(e.pointerId);if(G.P.size)G0();else{const toque=!moveu&&!z;G=null;gestoFim();if(z&&!z.mov&&!REG.on)zoom(0.5,z.m[0],z.m[1]);ULT=toque?{t:Date.now(),x:e.clientX,y:e.clientY}:null;}};
 window.addEventListener("pointerup",fim);window.addEventListener("pointercancel",fim);
 sv().addEventListener("wheel",e=>{e.preventDefault();const [x,y]=toN(e.clientX,e.clientY);zoom((e=>{let d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);d=Math.max(-120,Math.min(120,d));return Math.exp(d*(e.ctrlKey?0.012:0.0022));})(e),x,y);},{passive:false});
 sv().addEventListener("click",e=>{if(moveu){moveu=false;return;}
@@ -424,6 +431,15 @@ function gpsAnimar(){if(GPS.raf)return;let t0=performance.now();
     const falta=Math.abs(la-q.lat)+Math.abs(lo-q.lon);if(falta>2e-7||GPS.v>1.5)GPS.raf=requestAnimationFrame(passo);};
   GPS.raf=requestAnimationFrame(passo);}
 /* distância (m) do GPS ao trecho mais perto de um mapa, e o mapa com o trecho mais perto (até 300 m) */
+/* em que trecho você está e qual é o próximo NA DIREÇÃO em que anda (a numeração pula: T1 → T100 → T220…).
+   Pega o trecho mais perto (até 80 m), vê qual ponta dele está à sua frente (pela direção do GPS) e procura o trecho que começa/termina nessa ponta. */
+function proxTrecho(m,f){const [x,y]=g2n(m,f.lat,f.lon),mp=mpu(m);let at=null,bd=1e12;
+  for(const t of m.trechos){const P=t.pts;for(let i=1;i<P.length;i++){const ax=P[i-1][0],ay=P[i-1][1],dx=P[i][0]-ax,dy=P[i][1]-ay,L=dx*dx+dy*dy||1e-9;let u=((x-ax)*dx+(y-ay)*dy)/L;u=Math.max(0,Math.min(1,u));const d=Math.hypot(ax+u*dx-x,ay+u*dy-y);if(d<bd){bd=d;at=t;}}}
+  if(!at||bd*mp>80)return null;if(GPS.hd==null)return {at,d:bd*mp};
+  const r=GPS.hd*Math.PI/180,fr=g2n(m,f.lat+Math.cos(r)*0.001,f.lon+Math.sin(r)*0.001/Math.cos(f.lat*Math.PI/180)),hx=fr[0]-x,hy=fr[1]-y,hl=Math.hypot(hx,hy)||1;
+  let pf=null,bc=-2;for(const e of [at.pts[0],at.pts[at.pts.length-1]]){const vx=e[0]-x,vy=e[1]-y,c=(vx*hx+vy*hy)/((Math.hypot(vx,vy)||1)*hl);if(c>bc){bc=c;pf=e;}}
+  const tol=40/mp;let prox=null,pd=1e12;for(const t of m.trechos){if(t===at)continue;for(const e of [t.pts[0],t.pts[t.pts.length-1]]){const d=Math.hypot(e[0]-pf[0],e[1]-pf[1]);if(d<tol&&d<pd){pd=d;prox=t;}}}
+  return {at,prox,ate:Math.hypot(pf[0]-x,pf[1]-y)*mp,d:bd*mp};}
 function distTrecho(m,lat,lon){let b=1e12;const [x,y]=g2n(m,lat,lon);const mp=mpu(m);for(const t of m.trechos){const P=t.pts;for(let i=1;i<P.length;i++){const ax=P[i-1][0],ay=P[i-1][1],dx=P[i][0]-ax,dy=P[i][1]-ay,L=dx*dx+dy*dy;let k=L?((x-ax)*dx+(y-ay)*dy)/L:0;k=Math.max(0,Math.min(1,k));const d=Math.hypot(x-ax-k*dx,y-ay-k*dy)*mp;if(d<b)b=d;}}return b;}
 function mapaPerto(lat,lon){let best=-1,bd=300;LISTA.forEach((m,i)=>{if(ETAPA&&finA(m)!==ETAPA)return;const bb=bbCont(m);const [a,c]=g2n(m,lat,lon);const pad=bb.w*0.1;if(a<bb.x-pad||c<bb.y-pad||a>bb.x+bb.w+pad||c>bb.y+bb.h+pad)return;const d=distTrecho(m,lat,lon);if(d<bd){bd=d;best=i;}});return best;}
 function trocaMapa(o){const w=VB.w;I=o;desenhar();const m2=M();const [x2,y2]=g2n(m2,GPS.fix.lat,GPS.fix.lon);VB={x:x2-w/2,y:y2-w*raz()/2,w,h:w*raz()};aplicar();aviso("Agora no mapa: "+m2.nome+" · "+m2.mapa);}
@@ -1118,6 +1134,8 @@ $("#b-pt").onclick=()=>MIRA.on?miraFechar():miraAbrir();
 $("#mi-x").onclick=miraFechar;
 $("#mi-ok").onclick=()=>{const c=medCentro();let o="a mira";if(GPS.fix){const d=dist(c,[GPS.fix.lat,GPS.fix.lon]);o=d<3?"a mira (em cima de você)":`a mira (${Math.round(d)} m de você)`;}PT_ALVO=[c[0],c[1],o];miraFechar();window.ptFazer();};
 $("#mi-gps").onclick=()=>{if(!GPS.on){gpsLigar();aviso("Ligando o GPS…");return;}if(!GPS.fix){aviso("Esperando o sinal do GPS…");return;}PT_ALVO=[GPS.fix.lat,GPS.fix.lon,`sua posição (±${Math.round(GPS.fix.acc)} m)`];miraFechar();window.ptFazer();};
+function travaUI(){const b=$("#b-trava");b.textContent=TRAVA?"🔒":"↻";b.classList.toggle("on",TRAVA);b.setAttribute("aria-label",TRAVA?"Giro travado – toque para soltar":"Travar o giro do mapa");b.title=b.getAttribute("aria-label");}
+$("#b-trava").onclick=()=>{TRAVA=!TRAVA;try{localStorage.setItem("mapa_trava_giro",TRAVA?"1":"0");}catch(e){}if(TRAVA&&ANG){ANG=0;REG.on?rAplicar():aplicar();}travaUI();aviso(TRAVA?"Giro travado: o mapa fica com o norte para cima.":"Giro solto: gire com dois dedos.");};travaUI();
 entrar();if(false){$("#pin").style.display="grid";const ok=()=>{if(h($("#pin-i").value.trim())===PIN_H){LS.set("pin_ok",true);entrar();}else{aviso("Código errado.");$("#pin-i").value="";}};$("#pin-ok").onclick=ok;$("#pin-i").onkeydown=e=>{if(e.key==="Enter")ok();};}
 </script>
 </body>

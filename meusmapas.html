@@ -98,6 +98,7 @@ label.f input,label.f textarea,label.f select{width:100%;padding:10px;border-rad
     <button class="btn" id="b-in" aria-label="Aproximar">＋</button>
     <button class="btn" id="b-out" aria-label="Afastar">－</button>
     <button class="btn" id="b-norte" aria-label="Voltar o norte para cima" hidden><span style="display:inline-block;line-height:1;font-size:13px;font-weight:800;color:#C0492F">▲<br><span style="color:var(--ink)">N</span></span></button>
+    <button class="btn" id="b-trava" aria-label="Travar o giro do mapa" title="Travar o giro do mapa" style="font-size:18px">↻</button>
     <button class="btn" id="b-fit" aria-label="Ver o mapa inteiro">⤢</button>
     <button class="btn" id="b-gps" aria-label="Onde estou">◉</button>
     <button class="btn" id="b-med" aria-label="Medir">📏</button>
@@ -311,6 +312,8 @@ $("#v-x").onclick=()=>{if(EDV.on){aviso("Salve ou cancele a edição dos pontos 
 
 /* gestos: arrastar, pinçar (zoom) e girar com dois dedos */
 let ANG=0;const PT=new Map();let G0=null,moveu=false;let LP=null,LPfeito=false;
+/* gestos: trava de giro (lembrada), duplo toque = ampliar, toque duplo segurando e arrastando = zoom com um dedo (para baixo amplia) */
+let TRAVA=(()=>{try{return localStorage.getItem("mapa_trava_giro")==="1";}catch(e){return false;}})();let ULT=null,Z1=null;
 const rot=(v,a)=>{const r=a*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return [v[0]*c-v[1]*s,v[0]*s+v[1]*c];};
 /* ponto da tela → ponto do mapa (considerando o giro) */
 function s2m(V,ang,cx,cy){const r=sv().getBoundingClientRect(),k=V.w/r.width;const d=rot([(cx-r.left-r.width/2)*k,(cy-r.top-r.height/2)*k],-ang);return [V.x+V.w/2+d[0],V.y+V.h/2+d[1]];}
@@ -318,26 +321,30 @@ function pt2m(cx,cy){return s2m(VB,ANG,cx,cy);}
 /* monta o VB para que o ponto m do mapa fique no ponto (cx,cy) da tela */
 function vbPara(m,cx,cy,w,ang){const r=sv().getBoundingClientRect(),k=w/r.width,h=w*raz();const d=rot([(cx-r.left-r.width/2)*k,(cy-r.top-r.height/2)*k],-ang);const C=[m[0]-d[0],m[1]-d[1]];return {x:C[0]-w/2,y:C[1]-h/2,w,h};}
 sv().addEventListener("pointerdown",e=>{sv().setPointerCapture(e.pointerId);PT.set(e.pointerId,[e.clientX,e.clientY]);G0={vb:{...VB},ang:ANG,pts:[...PT.values()].map(p=>[...p]),giro:false,off:0};moveu=false;LPfeito=false;
+  if(PT.size>1)Z1=null;else if(ULT&&Date.now()-ULT.t<320&&Math.hypot(e.clientX-ULT.x,e.clientY-ULT.y)<40&&VB){Z1={x:e.clientX,y:e.clientY,vb:{...VB},m:pt2m(e.clientX,e.clientY),mov:false};ULT=null;clearTimeout(LP);return;}
   clearTimeout(LP);if(PT.size===1&&M&&M.geo&&!MED.on&&!EDV.on){const cx=e.clientX,cy=e.clientY;LP=setTimeout(()=>{if(moveu||PT.size!==1)return;LPfeito=true;try{navigator.vibrate&&navigator.vibrate(35);}catch(x){}marcarPonto(p2g(...pt2m(cx,cy)));},650);}});
 sv().addEventListener("pointermove",e=>{if(!PT.has(e.pointerId)||!G0)return;PT.set(e.pointerId,[e.clientX,e.clientY]);const r=sv().getBoundingClientRect();const p=[...PT.values()];
+  if(Z1&&p.length===1){const dy=e.clientY-Z1.y;if(Math.abs(dy)>6){Z1.mov=true;moveu=true;GPS.seguir=false;}const w=Math.min(Math.max(Z1.vb.w*Math.exp(-dy/160),M.w/400),M.w*4);VB=vbPara(Z1.m,Z1.x,Z1.y,w,ANG);aplicar();return;}
   if(p.length===1&&G0.pts.length===1){const dx=p[0][0]-G0.pts[0][0],dy=p[0][1]-G0.pts[0][1];if(Math.abs(dx)+Math.abs(dy)>6){moveu=true;GPS.seguir=false;clearTimeout(LP);}
     const m=s2m(G0.vb,G0.ang,G0.pts[0][0],G0.pts[0][1]);VB=vbPara(m,p[0][0],p[0][1],G0.vb.w,ANG);}
   else if(p.length>=2&&G0.pts.length>=2){moveu=true;clearTimeout(LP);GPS.seguir=false;const a0=G0.pts[0],b0=G0.pts[1],a1=p[0],b1=p[1];
     const d0=Math.hypot(a0[0]-b0[0],a0[1]-b0[1]),d1=Math.hypot(a1[0]-b1[0],a1[1]-b1[1]);const k=Math.min(Math.max(d0/d1,0.02),50);
     /* giro: só começa depois de ~10° (para não girar sem querer quando só dá zoom) */
     let da=(Math.atan2(b1[1]-a1[1],b1[0]-a1[0])-Math.atan2(b0[1]-a0[1],b0[0]-a0[0]))*180/Math.PI;da=((da+540)%360)-180;
-    if(!G0.giro&&Math.abs(da)>10){G0.giro=true;G0.off=da;}ANG=G0.giro?((G0.ang+da-G0.off)%360+360)%360:G0.ang;if(ANG>180)ANG-=360;
+    if(!G0.giro&&!TRAVA&&Math.abs(da)>10){G0.giro=true;G0.off=da;}ANG=G0.giro?((G0.ang+da-G0.off)%360+360)%360:G0.ang;if(ANG>180)ANG-=360;
     const c0=[(a0[0]+b0[0])/2,(a0[1]+b0[1])/2],c1=[(a1[0]+b1[0])/2,(a1[1]+b1[1])/2];const w=Math.min(Math.max(G0.vb.w*k,M.w/400),M.w*4);
     const m=s2m(G0.vb,G0.ang,c0[0],c0[1]);VB=vbPara(m,c1[0],c1[1],w,ANG);}
   aplicar();});
 const fim=e=>{PT.delete(e.pointerId);G0=PT.size?{vb:{...VB},ang:ANG,pts:[...PT.values()].map(p=>[...p]),giro:false,off:0}:null;};
-sv().addEventListener("pointerup",e=>{clearTimeout(LP);const tocou=!moveu&&PT.size===1&&!LPfeito;fim(e);if(tocou)tocar(e);});sv().addEventListener("pointercancel",e=>{clearTimeout(LP);fim(e);});
+sv().addEventListener("pointerup",e=>{clearTimeout(LP);if(Z1){const z=Z1;Z1=null;fim(e);if(!z.mov)zoom(1/2,z.x,z.y);return;}const tocou=!moveu&&PT.size===1&&!LPfeito;fim(e);if(tocou){ULT={t:Date.now(),x:e.clientX,y:e.clientY};tocar(e);}});sv().addEventListener("pointercancel",e=>{clearTimeout(LP);fim(e);});
 sv().addEventListener("contextmenu",e=>e.preventDefault());
 sv().addEventListener("wheel",e=>{e.preventDefault();zoom(e.deltaY>0?1.25:0.8,e.clientX,e.clientY);},{passive:false});
 function zoom(k,cx,cy){const r=sv().getBoundingClientRect();cx=cx==null?r.left+r.width/2:cx;cy=cy==null?r.top+r.height/2:cy;const m=pt2m(cx,cy);const w=Math.min(Math.max(VB.w*k,M.w/400),M.w*4);
   VB=vbPara(m,cx,cy,w,ANG);aplicar();}
 $("#b-in").onclick=()=>zoom(1/1.6);$("#b-out").onclick=()=>zoom(1.6);$("#b-fit").onclick=()=>{VB=null;ANG=0;GPS.seguir=false;aplicar();};
 $("#b-norte").onclick=()=>{ANG=0;aplicar();};
+function travaUI(){const b=$("#b-trava");b.textContent=TRAVA?"🔒":"↻";b.classList.toggle("on",TRAVA);b.setAttribute("aria-label",TRAVA?"Giro travado – toque para soltar":"Travar o giro do mapa");b.title=b.getAttribute("aria-label");}
+$("#b-trava").onclick=()=>{TRAVA=!TRAVA;try{localStorage.setItem("mapa_trava_giro",TRAVA?"1":"0");}catch(e){}if(TRAVA){ANG=0;aplicar();}travaUI();aviso(TRAVA?"Giro travado: o mapa fica com o norte para cima.":"Giro solto: gire com dois dedos.");};travaUI();
 const centro=()=>[VB.x+VB.w/2,VB.y+VB.h/2];
 
 /* ================= GPS ================= */
