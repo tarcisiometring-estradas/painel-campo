@@ -19,6 +19,6 @@ jobs:
         run: gradle --no-daemon assembleRelease bundleRelease
       - name: Publicar o APK no site do app
         run: |
-          mkdir -p apk && cp android/app/build/outputs/apk/release/app-release.apk apk/EstradasSucuriu.apk && cp android/app/build/outputs/bundle/release/app-release.aab apk/MalhaMaps-PlayStore.aab
+          mkdir -p apk && cp android/app/build/outputs/apk/release/app-release.apk apk/EstradasSucuriu.apk && cp android/app/build/outputs/apk/release/app-release.apk apk/MalhaMaps.apk && cp android/app/build/outputs/bundle/release/app-release.aab apk/MalhaMaps-PlayStore.aab
           git config user.name "Gerador do APK" && git config user.email "actions@users.noreply.github.com"
-          git add apk/EstradasSucuriu.apk apk/MalhaMaps-PlayStore.aab && git commit -m "APK Android atualizado" && git pull --rebase && git push || echo "sem mudança"
+          git add apk/EstradasSucuriu.apk apk/MalhaMaps.apk apk/MalhaMaps-PlayStore.aab && git commit -m "APK Android atualizado" && git pull --rebase && git push || echo "sem mudança"

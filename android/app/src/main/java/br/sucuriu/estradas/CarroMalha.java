@@ -28,6 +28,7 @@ public class CarroMalha {
     private static boolean carregando = false;
     static double[] NX, NY;          /* nós */
     static int[] EA, EB; static byte[] EC; /* arestas */
+    static int[] FO; static double[] FX, FY; /* forma das estradas: pontos do meio da aresta i = FO[i]..FO[i+1]-1 */
     static List<Rod> rods = new ArrayList<>();
     static final double CEL = 2000;  /* grade de 2 km para achar as estradas perto */
     static HashMap<Long, int[]> grade = new HashMap<>();
@@ -42,13 +43,20 @@ public class CarroMalha {
             byte[] t = new byte[1 << 16]; int r;
             while ((r = in.read(t)) > 0) bo.write(t, 0, r);
             ByteBuffer b = ByteBuffer.wrap(bo.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);
-            if (b.get() != 'M' || b.get() != 'L' || b.get() != 'H' || b.get() != '1') return;
+            if (b.get() != 'M' || b.get() != 'L' || b.get() != 'H' || b.get() != '2') return;
             int x0 = b.getInt(), y0 = b.getInt(), nn = b.getInt();
             double[] X = new double[nn], Y = new double[nn];
             for (int i = 0; i < nn; i++) { X[i] = mx((b.getInt() + x0) / 1e5); Y[i] = my((b.getInt() + y0) / 1e5); }
             int ne = b.getInt();
-            int[] A = new int[ne], B = new int[ne]; byte[] C = new byte[ne];
-            for (int i = 0; i < ne; i++) { A[i] = b.getInt(); B[i] = b.getInt(); C[i] = b.get(); }
+            int[] A = new int[ne], B = new int[ne], O = new int[ne + 1]; byte[] C = new byte[ne];
+            double[] SX = new double[1 << 18], SY = new double[1 << 18]; int ns = 0;
+            for (int i = 0; i < ne; i++) {
+                A[i] = b.getInt(); B[i] = b.getInt(); C[i] = b.get(); int nf = b.getShort();
+                O[i] = ns;
+                if (ns + nf > SX.length) { int t2 = Math.max(SX.length * 2, ns + nf); SX = java.util.Arrays.copyOf(SX, t2); SY = java.util.Arrays.copyOf(SY, t2); }
+                for (int k = 0; k < nf; k++) { SX[ns] = mx((b.getInt() + x0) / 1e5); SY[ns] = my((b.getInt() + y0) / 1e5); ns++; }
+            }
+            O[ne] = ns;
             int nr = b.getInt(); List<Rod> R = new ArrayList<>(nr);
             for (int i = 0; i < nr; i++) {
                 Rod o = new Rod(); o.tipo = (char) b.get(); o.semAsfalto = b.get() == 1;
@@ -62,23 +70,28 @@ public class CarroMalha {
                 R.add(o);
             }
             /* grade: cada estrada entra em todas as células por onde passa (estradas longas também aparecem) */
-            HashMap<Long, int[]> G = new HashMap<>(); HashMap<Long, Integer> n = new HashMap<>();
+            HashMap<Long, int[]> G = new HashMap<>(); HashMap<Long, Integer> n = new HashMap<>(); java.util.HashSet<Long> marca = new java.util.HashSet<>();
             for (int pass = 0; pass < 2; pass++) {
                 for (int i = 0; i < ne; i++) {
-                    double ax = X[A[i]], ay = Y[A[i]], bx = X[B[i]], by = Y[B[i]];
-                    int passos = 1 + (int) (Math.hypot(bx - ax, by - ay) / (CEL / 2));
                     long ult = Long.MIN_VALUE;
-                    for (int s = 0; s <= passos; s++) {
-                        double u = (double) s / passos;
-                        long k = chave((long) Math.floor((ax + (bx - ax) * u) / CEL), (long) Math.floor((ay + (by - ay) * u) / CEL));
-                        if (k == ult) continue; ult = k;
-                        if (pass == 0) n.merge(k, 1, Integer::sum);
-                        else { int[] a = G.get(k); int p = n.merge(k, -1, Integer::sum); a[a.length - 1 - p] = i; }
+                    int np = O[i + 1] - O[i] + 2;
+                    for (int q = 0; q + 1 < np; q++) {
+                        double ax = q == 0 ? X[A[i]] : SX[O[i] + q - 1], ay = q == 0 ? Y[A[i]] : SY[O[i] + q - 1];
+                        double bx = q + 1 == np - 1 ? X[B[i]] : SX[O[i] + q], by = q + 1 == np - 1 ? Y[B[i]] : SY[O[i] + q];
+                        int passos = 1 + (int) (Math.hypot(bx - ax, by - ay) / (CEL / 2));
+                        for (int st = 0; st <= passos; st++) {
+                            double u = (double) st / passos;
+                            long k = chave((long) Math.floor((ax + (bx - ax) * u) / CEL), (long) Math.floor((ay + (by - ay) * u) / CEL));
+                            if (k == ult) continue; ult = k;
+                            if (pass == 0) { if (marca.add(k)) n.merge(k, 1, Integer::sum); }
+                            else if (marca.add(k)) { int[] a = G.get(k); int p = n.merge(k, -1, Integer::sum); a[a.length - 1 - p] = i; }
+                        }
                     }
+                    marca.clear();
                 }
                 if (pass == 0) for (java.util.Map.Entry<Long, Integer> en : n.entrySet()) G.put(en.getKey(), new int[en.getValue()]);
             }
-            NX = X; NY = Y; EA = A; EB = B; EC = C; rods = R; grade = G; pronta = true;
+            NX = X; NY = Y; EA = A; EB = B; EC = C; FO = O; FX = SX; FY = SY; rods = R; grade = G; pronta = true;
         } catch (Exception e) { /* sem o mapa de estradas: o carro mostra só os trechos */ }
         finally { synchronized (CarroMalha.class) { carregando = false; } }
     }
@@ -114,11 +127,21 @@ public class CarroMalha {
         int cls = -1; double de = 40;
         for (int j = 0; j < l.n; j++) {
             int i = l.v[j];
-            double d = distSeg(x, y, NX[EA[i]], NY[EA[i]], NX[EB[i]], NY[EB[i]]);
+            double d = distAresta(i, x, y);
             if (d < de) { de = d; cls = EC[i]; }
         }
         if (cls < 0) return null;
         return asfalto(cls) ? "Estrada asfaltada" : terra(cls) ? "Estrada de terra" : "Vicinal";
+    }
+
+    /* ponto q da aresta i (0 = nó A, último = nó B) */
+    static int pontos(int i) { return FO[i + 1] - FO[i] + 2; }
+    static double px(int i, int q) { int np = pontos(i); return q == 0 ? NX[EA[i]] : q == np - 1 ? NX[EB[i]] : FX[FO[i] + q - 1]; }
+    static double py(int i, int q) { int np = pontos(i); return q == 0 ? NY[EA[i]] : q == np - 1 ? NY[EB[i]] : FY[FO[i] + q - 1]; }
+    static double distAresta(int i, double x, double y) {
+        double b = 1e18; int np = pontos(i);
+        for (int q = 0; q + 1 < np; q++) b = Math.min(b, distSeg(x, y, px(i, q), py(i, q), px(i, q + 1), py(i, q + 1)));
+        return b;
     }
 
     static class IntLista {

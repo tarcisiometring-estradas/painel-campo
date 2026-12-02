@@ -8,9 +8,10 @@ Rodar de novo sempre que dados/estradas.json ou dados/rodovias mudarem:
     python3 ferramentas/malha_carro.py
 
 Formato (little endian):
-  "MLH1"
+  "MLH2"
   int x0, int y0, int nNos, nNos x (int dx, int dy)      -> lon = (dx+x0)/1e5, lat = (dy+y0)/1e5
-  int nArestas, nArestas x (int a, int b, byte classe)    -> classe 0..2 asfalto, 3/4/6 vicinal, 5/7 terra
+  int nArestas, nArestas x (int a, int b, byte classe, short nForma, nForma x (int dx, int dy))
+      classe 0..2 asfalto, 3/4/6 vicinal, 5/7 terra; forma = pontos do meio da estrada, de a para b
   int nRod, nRod x (byte tipo 'F'/'E', byte semAsfalto, short len, utf8 nome, int nPts, nPts x (float lon, float lat))
 """
 import glob
@@ -24,14 +25,17 @@ SAIDA = os.path.join(RAIZ, "android", "app", "src", "main", "assets", "malha.bin
 
 def main():
     e = json.load(open(os.path.join(RAIZ, "dados", "estradas.json"), encoding="utf8"))
-    b = bytearray(b"MLH1")
+    b = bytearray(b"MLH2")
     n = e["n"]
     b += struct.pack("<iii", e["x0"], e["y0"], len(n) // 2)
     b += struct.pack("<%di" % len(n), *n)
     ar = e["e"]
     b += struct.pack("<i", len(ar))
     for a in ar:
-        b += struct.pack("<iib", a[0], a[1], a[3])
+        forma = a[4:]  # pontos do meio da estrada (mesma codificação dos nós), na ordem de a para b
+        b += struct.pack("<iibh", a[0], a[1], a[3], len(forma) // 2)
+        if forma:
+            b += struct.pack("<%di" % len(forma), *forma)
     rods, vistos = [], set()
     for f in sorted(glob.glob(os.path.join(RAIZ, "dados", "rodovias", "*.json"))):
         for r in json.load(open(f, encoding="utf8"))["rod"]:
