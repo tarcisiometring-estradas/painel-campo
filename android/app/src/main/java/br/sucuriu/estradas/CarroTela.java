@@ -8,11 +8,17 @@ import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Surface;
 import androidx.annotation.NonNull;
 import androidx.car.app.AppManager;
 import androidx.car.app.CarContext;
@@ -31,35 +37,67 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.drawable.IconCompat;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/* Tela do carro: mapa dos trechos (cores do app: verde pronto, amarelo em andamento, vermelho nada feito,
-   tracejado azul-marinho = rota para chuva/cascalho), a sua seta no centro apontando para onde vai (mapa gira com o carro),
-   aviso de perigo à frente e botões grandes para marcar Buraco / Erosão / Ponto na posição do carro. */
+/* Tela do carro.
+   Por baixo: mapa de estradas (BR e MS com placa do nome, asfalto, vicinais e estradas de terra tracejadas), dentro do app, sem internet.
+   Por cima: os trechos nas cores do app (verde pronto, amarelo em andamento, vermelho nada feito, tracejado azul = rota para cascalho),
+   os pontos marcados e a sua seta no centro (o mapa gira com o carro).
+   No topo: perigo à frente, o trecho em que está ou a estrada em que está ("BR-158 · asfalto", "Estrada de terra").
+   Fluidez: o desenho roda numa linha própria a ~30 quadros/s; entre um sinal do GPS e outro (1 por segundo) a posição é
+   estimada pela velocidade e direção, então a seta anda lisa em vez de pular; o mapa de estradas da região é montado
+   uma vez (em segundo plano) e só reaproveitado a cada quadro. */
 public class CarroTela extends Screen implements SurfaceCallback, LocationListener {
-    private SurfaceContainer sup;
-    private Rect area;
-    private Location loc;
-    private float rumo = 0f;
-    private double mpp = 2.5; /* metros por pixel */
+    /* ---- estado compartilhado (GPS na linha principal, desenho na linha própria) ---- */
+    private volatile SurfaceContainer sup;
+    private volatile Rect area;
+    private volatile Location loc;
+    private volatile double fixX, fixY, vel; private volatile float rumoFix; private volatile long fixT;
+    private volatile double mpp = 4.0; /* metros por pixel */
+    private volatile boolean ativo = false;
     private String tituloAtual = "";
     private boolean gpsLigado = false;
-    private final Paint pLinha = new Paint(Paint.ANTI_ALIAS_FLAG), pChuva = new Paint(Paint.ANTI_ALIAS_FLAG),
-        pPonto = new Paint(Paint.ANTI_ALIAS_FLAG), pTexto = new Paint(Paint.ANTI_ALIAS_FLAG), pSeta = new Paint(Paint.ANTI_ALIAS_FLAG),
-        pBorda = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /* posição e direção mostradas (suavizadas) */
+    private double dX, dY; private float dRumo; private boolean temD = false;
+
+    private HandlerThread linha; private Handler h;
+    private final ExecutorService fundo = Executors.newSingleThreadExecutor();
+    private volatile boolean montando = false;
+    private volatile Mapa mapa;   /* estradas e trechos já montados em volta do carro */
+    private long ultTitulo = 0;
+
+    private final Paint pFundoRod = new Paint(Paint.ANTI_ALIAS_FLAG), pBR = new Paint(Paint.ANTI_ALIAS_FLAG), pMS = new Paint(Paint.ANTI_ALIAS_FLAG),
+        pAsf = new Paint(Paint.ANTI_ALIAS_FLAG), pVic = new Paint(Paint.ANTI_ALIAS_FLAG), pTer = new Paint(Paint.ANTI_ALIAS_FLAG),
+        pLinha = new Paint(Paint.ANTI_ALIAS_FLAG), pChuva = new Paint(Paint.ANTI_ALIAS_FLAG), pPonto = new Paint(Paint.ANTI_ALIAS_FLAG),
+        pTexto = new Paint(Paint.ANTI_ALIAS_FLAG), pSeta = new Paint(Paint.ANTI_ALIAS_FLAG), pBorda = new Paint(Paint.ANTI_ALIAS_FLAG),
+        pPlaca = new Paint(Paint.ANTI_ALIAS_FLAG), pPlacaTxt = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     CarroTela(@NonNull CarContext c) {
         super(c);
-        pLinha.setStyle(Paint.Style.STROKE); pLinha.setStrokeCap(Paint.Cap.ROUND); pLinha.setStrokeJoin(Paint.Join.ROUND);
-        pChuva.setStyle(Paint.Style.STROKE); pChuva.setColor(0xFF3D66AD); pChuva.setStrokeCap(Paint.Cap.BUTT);
+        for (Paint p : new Paint[]{pFundoRod, pBR, pMS, pAsf, pVic, pTer, pLinha, pChuva}) {
+            p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        pFundoRod.setColor(0xFF15130F);
+        pBR.setColor(0xFFF4EFE6); pMS.setColor(0xFFE0D3B8); pAsf.setColor(0xFFC9C1B3);
+        pVic.setColor(0xFF9A8F7D); pTer.setColor(0xFF857A67);
+        pChuva.setColor(0xFF3D66AD); pChuva.setStrokeCap(Paint.Cap.BUTT);
         pPonto.setStyle(Paint.Style.FILL); pPonto.setColor(0xFFD32F2F);
         pTexto.setColor(0xFFFFFFFF); pTexto.setTextAlign(Paint.Align.CENTER); pTexto.setFakeBoldText(true);
         pSeta.setStyle(Paint.Style.FILL); pSeta.setColor(0xFF1A73E8);
         pBorda.setStyle(Paint.Style.STROKE); pBorda.setColor(0xFFFFFFFF);
+        pPlaca.setStyle(Paint.Style.FILL);
+        pPlacaTxt.setTextAlign(Paint.Align.CENTER); pPlacaTxt.setFakeBoldText(true);
         c.getCarService(AppManager.class).setSurfaceCallback(this);
         getLifecycle().addObserver(new DefaultLifecycleObserver() {
-            @Override public void onStart(@NonNull LifecycleOwner o) { ligarGps(); }
-            @Override public void onStop(@NonNull LifecycleOwner o) { desligarGps(); }
+            @Override public void onStart(@NonNull LifecycleOwner o) { ligarGps(); comecar(); }
+            @Override public void onStop(@NonNull LifecycleOwner o) { desligarGps(); parar(); }
+            @Override public void onDestroy(@NonNull LifecycleOwner o) { fundo.shutdownNow(); if (linha != null) linha.quitSafely(); }
         });
+        fundo.execute(() -> { CarroMalha.carregar(getCarContext()); mapa = null; });
     }
 
     /* ---------- tela (modelo do Android Auto) ---------- */
@@ -69,11 +107,11 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
             .addAction(acao("Erosão", () -> marcar("Erosão")))
             .addAction(acao("Ponto", () -> marcar("Ponto")))
             .build();
-        ActionStrip mapa = new ActionStrip.Builder()
-            .addAction(icone(R.drawable.ic_mais, () -> { mpp = Math.max(0.4, mpp / 1.6); desenhar(); }))
-            .addAction(icone(R.drawable.ic_menos, () -> { mpp = Math.min(60, mpp * 1.6); desenhar(); }))
+        ActionStrip zoom = new ActionStrip.Builder()
+            .addAction(icone(R.drawable.ic_mais, () -> mpp = Math.max(0.6, mpp / 1.6)))
+            .addAction(icone(R.drawable.ic_menos, () -> mpp = Math.min(80, mpp * 1.6)))
             .build();
-        NavigationTemplate.Builder b = new NavigationTemplate.Builder().setActionStrip(barra).setMapActionStrip(mapa)
+        NavigationTemplate.Builder b = new NavigationTemplate.Builder().setActionStrip(barra).setMapActionStrip(zoom)
             .setBackgroundColor(CarColor.createCustom(0xFF1F2420, 0xFF1F2420));
         tituloAtual = titulo();
         b.setNavigationInfo(new MessageInfo.Builder(tituloAtual).build());
@@ -85,31 +123,34 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
     }
 
     private void marcar(String tipo) {
-        if (loc == null) { CarToast.makeText(getCarContext(), "Esperando o sinal do GPS…", CarToast.LENGTH_SHORT).show(); return; }
-        CarroDados.marcar(getCarContext(), loc.getLatitude(), loc.getLongitude(), tipo);
+        Location l = loc;
+        if (l == null) { CarToast.makeText(getCarContext(), "Esperando o sinal do GPS…", CarToast.LENGTH_SHORT).show(); return; }
+        CarroDados.marcar(getCarContext(), l.getLatitude(), l.getLongitude(), tipo);
         CarToast.makeText(getCarContext(), tipo + " marcado. Abra o MalhaMaps no celular para pôr foto.", CarToast.LENGTH_LONG).show();
-        desenhar();
     }
 
-    /* aviso no topo: perigo à frente (até 400 m, na direção em que anda) ou o trecho em que está */
+    /* aviso no topo: perigo à frente (até 400 m, na direção em que anda), o trecho em que está, ou a estrada em que está */
     private String titulo() {
         if (!temPermissao()) return "Abra o MalhaMaps no celular e libere a localização";
-        if (loc == null) return "MalhaMaps · procurando o GPS…";
+        Location l = loc;
+        if (l == null) return "MalhaMaps · procurando o GPS…";
         CarroDados.carregar(getCarContext());
+        float rumo = rumoFix;
         float[] r = new float[2]; String perigo = null; float dp = 401;
         for (CarroDados.Ponto p : CarroDados.pontos) {
-            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), p.lat, p.lon, r);
+            Location.distanceBetween(l.getLatitude(), l.getLongitude(), p.lat, p.lon, r);
             float dif = Math.abs(((r[1] - rumo) % 360 + 540) % 360 - 180);
             if (r[0] < dp && r[0] > 15 && dif < 60) { dp = r[0]; perigo = p.tipo; }
         }
         if (perigo != null) return "⚠ " + perigo + " a " + (Math.round(dp / 10) * 10) + " m";
         CarroDados.Linha at = null; double best = 60;
-        for (CarroDados.Linha l : CarroDados.linhas) {
-            double d = distLinha(l, loc.getLatitude(), loc.getLongitude());
-            if (d < best) { best = d; at = l; }
+        for (CarroDados.Linha li : CarroDados.linhas) {
+            double d = distLinha(li, l.getLatitude(), l.getLongitude());
+            if (d < best) { best = d; at = li; }
         }
         if (at != null) return "No T" + at.n + (at.nome.isEmpty() ? "" : " · " + at.nome);
-        return "MalhaMaps";
+        String e = CarroMalha.estradaAqui(CarroMalha.mx(l.getLongitude()), CarroMalha.my(l.getLatitude()));
+        return e != null ? e : "MalhaMaps";
     }
     private static double distLinha(CarroDados.Linha l, double lat, double lon) {
         double kx = Math.cos(Math.toRadians(lat)) * 111320.0, ky = 110540.0, b = 1e12;
@@ -119,6 +160,16 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
             b = Math.min(b, Math.hypot(ax + u * dx, ay + u * dy));
         }
         return b;
+    }
+    /* o título é calculado fora da linha principal; só troca o topo da tela quando o texto muda */
+    private void atualizarTitulo() {
+        long agora = SystemClock.elapsedRealtime();
+        if (agora - ultTitulo < 1500) return;
+        ultTitulo = agora;
+        fundo.execute(() -> {
+            String t = titulo();
+            if (!t.equals(tituloAtual)) new Handler(Looper.getMainLooper()).post(this::invalidate);
+        });
     }
 
     /* ---------- GPS ---------- */
@@ -130,8 +181,9 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
         try {
             LocationManager lm = (LocationManager) getCarContext().getSystemService(Context.LOCATION_SERVICE);
             Location u = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (u != null) loc = u;
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 1, this, Looper.getMainLooper());
+            if (u != null) onLocationChanged(u);
+            /* o mais rápido que o GPS der (sem filtro de tempo nem distância) */
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, this, Looper.getMainLooper());
             gpsLigado = true;
         } catch (SecurityException e) { /* sem permissão */ }
     }
@@ -141,78 +193,250 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
     }
     @Override public void onLocationChanged(@NonNull Location l) {
         loc = l;
-        if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.5f) rumo = l.getBearing();
-        desenhar();
-        String t = titulo();
-        if (!t.equals(tituloAtual)) invalidate();
+        vel = l.hasSpeed() ? l.getSpeed() : 0;
+        if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.5f) rumoFix = l.getBearing();
+        fixX = CarroMalha.mx(l.getLongitude()); fixY = CarroMalha.my(l.getLatitude());
+        fixT = SystemClock.elapsedRealtime();
+        atualizarTitulo();
     }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }
     @Override public void onProviderEnabled(@NonNull String p) { }
     @Override public void onProviderDisabled(@NonNull String p) { }
 
-    /* ---------- desenho do mapa ---------- */
-    @Override public void onSurfaceAvailable(@NonNull SurfaceContainer s) { sup = s; desenhar(); }
-    @Override public void onVisibleAreaChanged(@NonNull Rect r) { area = r; desenhar(); }
-    @Override public void onStableAreaChanged(@NonNull Rect r) { if (area == null) area = r; desenhar(); }
+    /* ---------- superfície do carro ---------- */
+    @Override public void onSurfaceAvailable(@NonNull SurfaceContainer s) { sup = s; }
+    @Override public void onVisibleAreaChanged(@NonNull Rect r) { area = r; }
+    @Override public void onStableAreaChanged(@NonNull Rect r) { if (area == null) area = r; }
     @Override public void onSurfaceDestroyed(@NonNull SurfaceContainer s) { sup = null; }
-    public void onScale(float fx, float fy, float k) { if (k > 0) { mpp = Math.max(0.4, Math.min(60, mpp / k)); desenhar(); } }
+    public void onScale(float fx, float fy, float k) { if (k > 0) mpp = Math.max(0.6, Math.min(80, mpp / k)); }
+
+    /* ---------- laço de desenho (~30 quadros/s; parado, 4/s) ---------- */
+    private void comecar() {
+        if (ativo) return;
+        ativo = true;
+        if (linha == null) { linha = new HandlerThread("carro-desenho"); linha.start(); h = new Handler(linha.getLooper()); }
+        h.post(quadro);
+    }
+    private void parar() { ativo = false; if (h != null) h.removeCallbacks(quadro); }
+    private final Runnable quadro = new Runnable() {
+        @Override public void run() {
+            if (!ativo) return;
+            long t0 = SystemClock.elapsedRealtime();
+            try { desenhar(); } catch (Exception e) { /* um quadro ruim não derruba a tela */ }
+            boolean andando = vel > 0.8;
+            long espera = (andando ? 33 : 250) - (SystemClock.elapsedRealtime() - t0);
+            h.postDelayed(this, Math.max(5, espera));
+        }
+    };
+
+    /* posição estimada agora: último GPS + velocidade × tempo desde ele (até 2 s), e suavização para não pular */
+    private void atualizarPosicao() {
+        double alvoX = fixX, alvoY = fixY;
+        double dt = Math.min(2.0, (SystemClock.elapsedRealtime() - fixT) / 1000.0);
+        if (vel > 1.5) {
+            double a = Math.toRadians(rumoFix);
+            alvoX += Math.sin(a) * vel * dt; alvoY += Math.cos(a) * vel * dt;
+        }
+        if (!temD || Math.hypot(alvoX - dX, alvoY - dY) > 300) { dX = alvoX; dY = alvoY; dRumo = rumoFix; temD = true; return; }
+        dX += (alvoX - dX) * 0.35; dY += (alvoY - dY) * 0.35;
+        float dif = ((rumoFix - dRumo) % 360 + 540) % 360 - 180;
+        dRumo = (dRumo + dif * 0.2f + 360) % 360;
+    }
+
+    private Canvas travar(Surface s) {
+        try {
+            if (Build.VERSION.SDK_INT >= 23) return s.lockHardwareCanvas();  /* placa de vídeo: bem mais rápido */
+        } catch (Exception e) { }
+        try { return s.lockCanvas(null); } catch (Exception e) { return null; }
+    }
 
     private void desenhar() {
         SurfaceContainer s = sup;
         if (s == null || s.getSurface() == null || !s.getSurface().isValid()) return;
-        Canvas cv;
-        try { cv = s.getSurface().lockCanvas(null); } catch (Exception e) { return; }
+        Surface sf = s.getSurface();
+        Canvas cv = travar(sf);
         if (cv == null) return;
         try {
             float dens = Math.max(1f, s.getDpi() / 160f);
             cv.drawColor(0xFF2A2620);
-            Rect a = area != null ? area : new Rect(0, 0, s.getWidth(), s.getHeight());
+            Rect ar = area; Rect a = ar != null ? ar : new Rect(0, 0, s.getWidth(), s.getHeight());
             float cx = a.exactCenterX(), cy = a.top + a.height() * 0.62f;
             pTexto.setTextSize(18 * dens);
             if (loc == null) { cv.drawText(temPermissao() ? "Procurando o GPS…" : "Abra o MalhaMaps no celular", cx, a.exactCenterY(), pTexto); return; }
-            CarroDados.carregar(getCarContext());
-            final double lat0 = loc.getLatitude(), lon0 = loc.getLongitude();
-            final double kx = Math.cos(Math.toRadians(lat0)) * 111320.0 / mpp, ky = 110540.0 / mpp;
-            double raio = Math.hypot(a.width(), a.height()) * mpp; /* só o que cabe na tela */
-            cv.save();
-            cv.rotate(-rumo, cx, cy);
-            pLinha.setStrokeWidth(7 * dens);
-            pChuva.setStrokeWidth(3 * dens);
-            pChuva.setPathEffect(new DashPathEffect(new float[]{9 * dens, 6 * dens}, 0));
-            for (CarroDados.Linha l : CarroDados.linhas) {
-                if (Math.abs(l.p[0] - lat0) * 110540 > raio * 3 && Math.abs(l.p[l.p.length - 2] - lat0) * 110540 > raio * 3) continue;
-                Path path = new Path();
-                for (int i = 0; i + 1 < l.p.length; i += 2) {
-                    float x = (float) (cx + (l.p[i + 1] - lon0) * kx), y = (float) (cy - (l.p[i] - lat0) * ky);
-                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            atualizarPosicao();
+            final double m = mpp;
+            /* raio que cabe na tela a partir da seta */
+            double raioPx = Math.max(Math.hypot(Math.max(cx - a.left, a.right - cx), Math.max(cy - a.top, a.bottom - cy)), 100);
+            Mapa mp = mapa;
+            if (mp == null || Math.hypot(dX - mp.cx, dY - mp.cy) > raioPx * m * 0.7 || m > mp.mpp * 1.5 || m < mp.mpp / 1.5 || mp.versao != CarroDados.lidoEm) montar(dX, dY, raioPx, m);
+            if (mp != null && Math.hypot(dX - mp.cx, dY - mp.cy) < mp.raio) {
+                cv.save();
+                cv.translate(cx, cy);
+                cv.rotate(-dRumo);
+                cv.scale((float) (1 / m), (float) (-1 / m));
+                cv.translate((float) (mp.cx - dX), (float) (mp.cy - dY));
+                float w = (float) m * dens; /* 1 px da tela em metros */
+                pTer.setStrokeWidth(2f * w); pTer.setPathEffect(new DashPathEffect(new float[]{7 * w, 5 * w}, 0));
+                pVic.setStrokeWidth(2.6f * w); pAsf.setStrokeWidth(4f * w);
+                pFundoRod.setStrokeWidth(8.5f * w); pBR.setStrokeWidth(6f * w); pMS.setStrokeWidth(4.6f * w);
+                cv.drawPath(mp.terra, pTer);
+                cv.drawPath(mp.vicinal, pVic);
+                cv.drawPath(mp.asfalto, pAsf);
+                cv.drawPath(mp.rodTodas, pFundoRod);
+                pMS.setPathEffect(null); pBR.setPathEffect(null);
+                cv.drawPath(mp.ms, pMS); cv.drawPath(mp.br, pBR);
+                DashPathEffect tr = new DashPathEffect(new float[]{10 * w, 7 * w}, 0);
+                pMS.setPathEffect(tr); pBR.setPathEffect(tr);
+                cv.drawPath(mp.msTerra, pMS); cv.drawPath(mp.brTerra, pBR);
+                /* trechos */
+                pLinha.setStrokeWidth(7 * w);
+                pChuva.setStrokeWidth(3 * w); pChuva.setPathEffect(new DashPathEffect(new float[]{9 * w, 6 * w}, 0));
+                for (int i = 0; i < mp.trechos.size(); i++) {
+                    pLinha.setColor(mp.cores.get(i));
+                    cv.drawPath(mp.trechos.get(i), pLinha);
+                    if (mp.cascalho.get(i)) cv.drawPath(mp.trechos.get(i), pChuva);
                 }
-                pLinha.setColor(l.cor);
-                cv.drawPath(path, pLinha);
-                if (l.cascalho) cv.drawPath(path, pChuva);
+                cv.restore();
+                placas(cv, mp, cx, cy, m, dens, a);
             }
+            /* pontos marcados */
+            double sn = Math.sin(Math.toRadians(dRumo)), cs = Math.cos(Math.toRadians(dRumo));
+            pTexto.setTextSize(15 * dens);
             for (CarroDados.Ponto p : CarroDados.pontos) {
-                float x = (float) (cx + (p.lon - lon0) * kx), y = (float) (cy - (p.lat - lat0) * ky);
+                double ex = CarroMalha.mx(p.lon) - dX, ny = CarroMalha.my(p.lat) - dY;
+                float x = (float) (cx + (ex * cs - ny * sn) / m), y = (float) (cy - (ex * sn + ny * cs) / m);
+                if (x < a.left - 30 || x > a.right + 30 || y < a.top - 30 || y > a.bottom + 30) continue;
                 cv.drawCircle(x, y, 11 * dens, pPonto);
-                cv.save(); cv.rotate(rumo, x, y); pTexto.setTextSize(15 * dens); cv.drawText("!", x, y + 5 * dens, pTexto); cv.restore();
+                cv.drawText("!", x, y + 5 * dens, pTexto);
             }
-            cv.restore();
             /* você: seta azul no centro, sempre apontando para cima (o mapa gira com o carro) */
             Path seta = new Path();
             seta.moveTo(cx, cy - 18 * dens); seta.lineTo(cx + 13 * dens, cy + 14 * dens); seta.lineTo(cx, cy + 7 * dens); seta.lineTo(cx - 13 * dens, cy + 14 * dens); seta.close();
             pBorda.setStrokeWidth(3 * dens);
             cv.drawPath(seta, pBorda); cv.drawPath(seta, pSeta);
             /* escala */
-            int m = escala(120 * dens * mpp); float w = (float) (m / mpp);
-            pBorda.setStrokeWidth(3 * dens);
+            int esc = escala(120 * dens * m); float w = (float) (esc / m);
             float x0 = a.left + 16 * dens, y0 = a.bottom - 16 * dens;
             cv.drawLine(x0, y0, x0 + w, y0, pBorda);
             pTexto.setTextSize(14 * dens); pTexto.setTextAlign(Paint.Align.LEFT);
-            cv.drawText(m >= 1000 ? (m / 1000) + " km" : m + " m", x0, y0 - 6 * dens, pTexto);
+            cv.drawText(esc >= 1000 ? (esc / 1000) + " km" : esc + " m", x0, y0 - 6 * dens, pTexto);
             pTexto.setTextAlign(Paint.Align.CENTER);
+            if (!CarroMalha.pronta) { pTexto.setTextSize(13 * dens); cv.drawText("Abrindo o mapa de estradas…", cx, a.bottom - 18 * dens, pTexto); }
         } finally {
-            try { s.getSurface().unlockCanvasAndPost(cv); } catch (Exception e) { }
+            try { sf.unlockCanvasAndPost(cv); } catch (Exception e) { }
         }
     }
+
+    /* placas com o nome da rodovia (BR-158, MS-112) ao longo da estrada, sempre em pé e sem encavalar */
+    private void placas(Canvas cv, Mapa mp, float cx, float cy, double m, float dens, Rect a) {
+        double sn = Math.sin(Math.toRadians(dRumo)), cs = Math.cos(Math.toRadians(dRumo));
+        pPlacaTxt.setTextSize(13 * dens);
+        float[] px = new float[12], py = new float[12]; int n = 0;
+        float minD = 110 * dens;
+        RectF r = new RectF();
+        for (Placa p : mp.placas) {
+            if (n >= px.length) break;
+            double ex = p.x - dX, ny = p.y - dY;
+            float x = (float) (cx + (ex * cs - ny * sn) / m), y = (float) (cy - (ex * sn + ny * cs) / m);
+            if (x < a.left + 40 * dens || x > a.right - 40 * dens || y < a.top + 20 * dens || y > a.bottom - 20 * dens) continue;
+            if (Math.hypot(x - cx, y - cy) < 40 * dens) continue; /* não tapa a seta */
+            boolean perto = false;
+            for (int k = 0; k < n; k++) if (Math.hypot(px[k] - x, py[k] - y) < minD) { perto = true; break; }
+            if (perto) continue;
+            px[n] = x; py[n] = y; n++;
+            float tw = pPlacaTxt.measureText(p.nome) / 2 + 6 * dens, th = 10 * dens;
+            r.set(x - tw, y - th, x + tw, y + th);
+            pPlaca.setColor(p.federal ? 0xFF1E5AA8 : 0xFFF2C230);
+            cv.drawRoundRect(r, 4 * dens, 4 * dens, pPlaca);
+            pPlacaTxt.setColor(p.federal ? 0xFFFFFFFF : 0xFF1A1A1A);
+            cv.drawText(p.nome, x, y + 4.5f * dens, pPlacaTxt);
+        }
+    }
+
+    /* ---------- montagem do mapa em volta do carro (em segundo plano) ---------- */
+    static class Placa { double x, y; String nome; boolean federal; }
+    static class Mapa {
+        double cx, cy, raio, mpp; long versao;
+        Path terra = new Path(), vicinal = new Path(), asfalto = new Path(), rodTodas = new Path(),
+            br = new Path(), ms = new Path(), brTerra = new Path(), msTerra = new Path();
+        List<Path> trechos = new ArrayList<>(); List<Integer> cores = new ArrayList<>(); List<Boolean> cascalho = new ArrayList<>();
+        List<Placa> placas = new ArrayList<>();
+    }
+
+    private void montar(double x, double y, double raioPx, double m) {
+        if (montando) return;
+        montando = true;
+        try {
+            fundo.execute(() -> {
+                try { mapa = construir(x, y, raioPx * m * 2.2, m); } catch (Throwable t) { /* tenta de novo no próximo quadro */ }
+                finally { montando = false; }
+            });
+        } catch (Exception e) { montando = false; }
+    }
+
+    private Mapa construir(double x, double y, double raio, double m) {
+        Mapa mp = new Mapa(); mp.cx = x; mp.cy = y; mp.raio = raio; mp.mpp = m;
+        double x0 = x - raio, x1 = x + raio, y0 = y - raio, y1 = y + raio;
+        if (CarroMalha.pronta) {
+            /* de longe, só o que importa: menos risco na tela e mais rápido */
+            boolean comTerra = m <= 9, comVicinal = m <= 22;
+            CarroMalha.IntLista l = new CarroMalha.IntLista();
+            CarroMalha.perto(x0, y0, x1, y1, l);
+            java.util.BitSet visto = new java.util.BitSet(CarroMalha.EA.length);
+            double[] NX = CarroMalha.NX, NY = CarroMalha.NY;
+            for (int j = 0; j < l.n; j++) {
+                int i = l.v[j];
+                if (visto.get(i)) continue; visto.set(i);
+                int c = CarroMalha.EC[i];
+                Path p;
+                if (CarroMalha.asfalto(c)) p = mp.asfalto;
+                else if (CarroMalha.terra(c)) { if (!comTerra) continue; p = mp.terra; }
+                else { if (!comVicinal) continue; p = mp.vicinal; }
+                int A = CarroMalha.EA[i], B = CarroMalha.EB[i];
+                p.moveTo((float) (NX[A] - x), (float) (NY[A] - y));
+                p.lineTo((float) (NX[B] - x), (float) (NY[B] - y));
+            }
+            double passo = 320 * m; /* uma placa a cada ~320 px de estrada */
+            for (CarroMalha.Rod r : CarroMalha.rods) {
+                if (r.x1 < x0 || r.x0 > x1 || r.y1 < y0 || r.y0 > y1) continue;
+                boolean fed = r.tipo == 'F';
+                Path p = fed ? (r.semAsfalto ? mp.brTerra : mp.br) : (r.semAsfalto ? mp.msTerra : mp.ms);
+                p.moveTo((float) (r.x[0] - x), (float) (r.y[0] - y));
+                mp.rodTodas.moveTo((float) (r.x[0] - x), (float) (r.y[0] - y));
+                double faltam = passo / 2;
+                for (int k = 1; k < r.x.length; k++) {
+                    p.lineTo((float) (r.x[k] - x), (float) (r.y[k] - y));
+                    mp.rodTodas.lineTo((float) (r.x[k] - x), (float) (r.y[k] - y));
+                    double L = Math.hypot(r.x[k] - r.x[k - 1], r.y[k] - r.y[k - 1]), d = 0;
+                    while (faltam <= L - d) {
+                        d += faltam; faltam = passo;
+                        double u = d / L;
+                        Placa pl = new Placa(); pl.x = r.x[k - 1] + (r.x[k] - r.x[k - 1]) * u; pl.y = r.y[k - 1] + (r.y[k] - r.y[k - 1]) * u;
+                        pl.nome = r.nome; pl.federal = fed;
+                        if (Math.abs(pl.x - x) < raio && Math.abs(pl.y - y) < raio) mp.placas.add(pl);
+                    }
+                    faltam -= (L - d);
+                }
+            }
+            /* federais primeiro, e as mais perto do carro primeiro */
+            mp.placas.sort((a, b) -> a.federal != b.federal ? (a.federal ? -1 : 1)
+                : Double.compare(Math.hypot(a.x - x, a.y - y), Math.hypot(b.x - x, b.y - y)));
+        }
+        CarroDados.carregar(getCarContext());
+        mp.versao = CarroDados.lidoEm;
+        for (CarroDados.Linha li : CarroDados.linhas) {
+            Path p = new Path(); boolean dentro = false;
+            for (int i = 0; i + 1 < li.p.length; i += 2) {
+                double px = CarroMalha.mx(li.p[i + 1]), py = CarroMalha.my(li.p[i]);
+                if (px > x0 && px < x1 && py > y0 && py < y1) dentro = true;
+                if (i == 0) p.moveTo((float) (px - x), (float) (py - y)); else p.lineTo((float) (px - x), (float) (py - y));
+            }
+            if (!dentro) continue;
+            mp.trechos.add(p); mp.cores.add(li.cor); mp.cascalho.add(li.cascalho);
+        }
+        return mp;
+    }
+
     private static int escala(double alvo) {
         int[] k = {1, 2, 5}; int best = 10;
         for (int e = 1; e <= 100000; e *= 10) for (int x : k) if (x * e <= alvo) best = x * e;
