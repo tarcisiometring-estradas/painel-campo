@@ -22,3 +22,11 @@ Perguntar em 3 linhas: **Muda ou não? O que muda? O que acontece?** — e só m
 ## Central do carro (Android Auto)
 9. A central não é só para navegar: a meta é chegar o mais perto possível de um "tablet",
    com o máximo de funções que o Android Auto permite.
+
+## Regras novas (02/12)
+10. **Meus Mapas e Rumo são uma coisa só**: um módulo, chamado Meus Mapas, que aparece para quem eu liberar.
+    Navegação tem as mesmas funções dos mapas da empresa + minhas anotações. Divulgar ou não = nível de acesso de cada usuário.
+11. **Central do carro = tudo o que funciona no Meus Mapas** (o que o Android Auto deixar). Só ver mapa não serve:
+    para isso basta um suporte de celular.
+12. **App rápido, fácil, intuitivo, funcional, sem bagunça.** Antes de mexer, pensar na estrutura inteira
+    (engenheiro de software / analista de dados). Mudança não pode quebrar o que já funciona.
