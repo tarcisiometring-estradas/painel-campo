@@ -90,7 +90,7 @@ public class CarroDados {
         /* trecho finalizado no carro que o celular ainda não recolheu: continua verde */
         try {
             String t = ler(c, ARQ_FIN);
-            if (!t.isEmpty()) { JSONArray f = new JSONArray(t); for (int i = 0; i < f.length(); i++) { JSONArray o = f.getJSONArray(i); pintar(L, o.getString(0), o.getInt(1)); } }
+            if (!t.isEmpty()) { JSONArray fa = new JSONArray(t); for (int i = 0; i < fa.length(); i++) { JSONArray o = fa.getJSONArray(i); pintar(L, o.getString(0), o.getInt(1)); } }
         } catch (Exception e) { }
         linhas = L; pontos = P;
     }
