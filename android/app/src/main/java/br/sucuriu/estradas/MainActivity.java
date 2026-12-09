@@ -274,10 +274,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> startActivity(Intent.createChooser(i, "Enviar anotações")));
             } catch (Exception e) { }
         }
-        @JavascriptInterface public String versao() { return "1.9"; }
+        @JavascriptInterface public String versao() { return "2.2"; }
         /* Android Auto: o app deixa os trechos e pontos prontos para o carro e recolhe o que foi marcado no carro */
         @JavascriptInterface public void carroDados(String j) { CarroDados.gravar(MainActivity.this, CarroDados.ARQ, j); }
         @JavascriptInterface public String carroPontos() { return CarroDados.recolher(MainActivity.this); }
+        @JavascriptInterface public String carroFinais() { return CarroDados.recolherFinais(MainActivity.this); }
+        @JavascriptInterface public boolean carroCamada(String nome, String b64) { return CarroDados.gravarCamada(MainActivity.this, nome, b64); }
+        @JavascriptInterface public String carroCamadas() { return CarroDados.camadasGuardadas(MainActivity.this); }
+        @JavascriptInterface public void carroCamadasLimpar() { CarroDados.limparCamadas(MainActivity.this); }
         @JavascriptInterface public boolean bateriaOk() { return bateriaLivre(); }
         @JavascriptInterface public boolean temVoz() { return true; }
         @JavascriptInterface public void ouvir() {

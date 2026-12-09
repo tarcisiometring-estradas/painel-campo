@@ -74,7 +74,7 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
         pAsf = new Paint(Paint.ANTI_ALIAS_FLAG), pVic = new Paint(Paint.ANTI_ALIAS_FLAG), pTer = new Paint(Paint.ANTI_ALIAS_FLAG),
         pLinha = new Paint(Paint.ANTI_ALIAS_FLAG), pChuva = new Paint(Paint.ANTI_ALIAS_FLAG), pPonto = new Paint(Paint.ANTI_ALIAS_FLAG),
         pTexto = new Paint(Paint.ANTI_ALIAS_FLAG), pSeta = new Paint(Paint.ANTI_ALIAS_FLAG), pBorda = new Paint(Paint.ANTI_ALIAS_FLAG),
-        pPlaca = new Paint(Paint.ANTI_ALIAS_FLAG), pPlacaTxt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pPlaca = new Paint(Paint.ANTI_ALIAS_FLAG), pPlacaTxt = new Paint(Paint.ANTI_ALIAS_FLAG), pCam = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     CarroTela(@NonNull CarContext c) {
         super(c);
@@ -106,6 +106,7 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
             .addAction(acao("Buraco", () -> marcar("Buraco")))
             .addAction(acao("Erosão", () -> marcar("Erosão")))
             .addAction(acao("Ponto", () -> marcar("Ponto")))
+            .addAction(acao("✔ Pronto", this::finalizar))
             .build();
         ActionStrip zoom = new ActionStrip.Builder()
             .addAction(icone(R.drawable.ic_mais, () -> mpp = Math.max(0.05, mpp / 1.6)))
@@ -127,6 +128,34 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
         if (l == null) { CarToast.makeText(getCarContext(), "Esperando o sinal do GPS…", CarToast.LENGTH_SHORT).show(); return; }
         CarroDados.marcar(getCarContext(), l.getLatitude(), l.getLongitude(), tipo);
         CarToast.makeText(getCarContext(), tipo + " marcado. Abra o MalhaMaps no celular para pôr foto.", CarToast.LENGTH_LONG).show();
+    }
+
+    /* ✔ Pronto: o trecho em que o carro está fica finalizado (verde), como no Painel de Campo.
+       Só para quem tem a liberação; pede um segundo toque para confirmar. O celular leva para o painel. */
+    private String confMapa = null; private int confN = -1; private long confT = 0;
+    private void finalizar() {
+        Location l = loc;
+        if (l == null) { CarToast.makeText(getCarContext(), "Esperando o sinal do GPS…", CarToast.LENGTH_SHORT).show(); return; }
+        CarroDados.carregar(getCarContext());
+        if (!CarroDados.podeFinalizar) { CarToast.makeText(getCarContext(), "Você não tem liberação para marcar trecho pronto.", CarToast.LENGTH_LONG).show(); return; }
+        CarroDados.Linha at = null; double best = 60;
+        for (CarroDados.Linha li : CarroDados.linhas) {
+            if (li.mapa == null || li.mapa.isEmpty() || li.n <= 0) continue;
+            double d = distLinha(li, l.getLatitude(), l.getLongitude());
+            if (d < best) { best = d; at = li; }
+        }
+        if (at == null) { CarToast.makeText(getCarContext(), "Nenhum trecho aqui. Pare em cima do trecho.", CarToast.LENGTH_LONG).show(); return; }
+        if (at.cor == CarroDados.COR_PRONTO) { CarToast.makeText(getCarContext(), "T" + at.n + " já está pronto.", CarToast.LENGTH_SHORT).show(); return; }
+        long agora = SystemClock.elapsedRealtime();
+        if (!(at.mapa.equals(confMapa) && at.n == confN && agora - confT < 6000)) {
+            confMapa = at.mapa; confN = at.n; confT = agora;
+            CarToast.makeText(getCarContext(), "T" + at.n + " · " + at.nome + ": toque de novo em ✔ Pronto para confirmar", CarToast.LENGTH_LONG).show();
+            return;
+        }
+        confMapa = null; confN = -1;
+        CarroDados.finalizar(getCarContext(), at.mapa, at.n);
+        mapa = null;
+        CarToast.makeText(getCarContext(), "T" + at.n + " pronto. Abra o MalhaMaps no celular para levar ao painel.", CarToast.LENGTH_LONG).show();
     }
 
     /* aviso no topo: perigo à frente (até 400 m, na direção em que anda), o trecho em que está, ou a estrada em que está */
@@ -268,7 +297,7 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
             /* raio que cabe na tela a partir da seta */
             double raioPx = Math.max(Math.hypot(Math.max(cx, s.getWidth() - cx), Math.max(cy, s.getHeight() - cy)), 100);
             Mapa mp = mapa;
-            if (mp == null || Math.hypot(dX - mp.cx, dY - mp.cy) > raioPx * m * 0.7 || m > mp.mpp * 1.5 || m < mp.mpp / 1.5 || mp.versao != CarroDados.lidoEm) montar(dX, dY, raioPx, m);
+            if (mp == null || Math.hypot(dX - mp.cx, dY - mp.cy) > raioPx * m * 0.7 || m > mp.mpp * 1.5 || m < mp.mpp / 1.5 || mp.versao != CarroDados.lidoEm || mp.rev != CarroDados.rev) montar(dX, dY, raioPx, m);
             if (mp != null && Math.hypot(dX - mp.cx, dY - mp.cy) < mp.raio) {
                 cv.save();
                 cv.translate(cx, cy);
@@ -288,8 +317,12 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
                 DashPathEffect tr = new DashPathEffect(new float[]{10 * w, 7 * w}, 0);
                 pMS.setPathEffect(tr); pBR.setPathEffect(tr);
                 cv.drawPath(mp.msTerra, pMS); cv.drawPath(mp.brTerra, pBR);
+                /* mapa detalhado de estradas (PDF oficial), como no celular */
+                for (int i = 0; i < mp.camBmp.size(); i++) {
+                    cv.save(); cv.concat(mp.camMat.get(i)); cv.drawBitmap(mp.camBmp.get(i), 0, 0, pCam); cv.restore();
+                }
                 /* trechos */
-                pLinha.setStrokeWidth(7 * w);
+                pLinha.setStrokeWidth((mp.camBmp.isEmpty() ? 7 : 4.5f) * w);
                 pChuva.setStrokeWidth(3 * w); pChuva.setPathEffect(new DashPathEffect(new float[]{9 * w, 6 * w}, 0));
                 for (int i = 0; i < mp.trechos.size(); i++) {
                     pLinha.setColor(mp.cores.get(i));
@@ -378,7 +411,8 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
     /* ---------- montagem do mapa em volta do carro (em segundo plano) ---------- */
     static class Placa { double x, y; String nome; boolean federal; int cor; }
     static class Mapa {
-        double cx, cy, raio, mpp; long versao;
+        double cx, cy, raio, mpp; long versao; int rev;
+        List<android.graphics.Bitmap> camBmp = new ArrayList<>(); List<android.graphics.Matrix> camMat = new ArrayList<>();
         Path terra = new Path(), vicinal = new Path(), asfalto = new Path(), rodTodas = new Path(),
             br = new Path(), ms = new Path(), brTerra = new Path(), msTerra = new Path();
         List<Path> trechos = new ArrayList<>(); List<Integer> cores = new ArrayList<>(); List<Boolean> cascalho = new ArrayList<>();
@@ -446,7 +480,21 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
                 : Double.compare(Math.hypot(a.x - x, a.y - y), Math.hypot(b.x - x, b.y - y)));
         }
         CarroDados.carregar(getCarContext());
-        mp.versao = CarroDados.lidoEm;
+        mp.versao = CarroDados.lidoEm; mp.rev = CarroDados.rev;
+        /* mapas oficiais que aparecem na tela (só de perto, onde dá para ler) */
+        if (m <= 12) for (CarroDados.Cam c : CarroDados.cams) {
+            if (c.x1 < x0 || c.x0 > x1 || c.y1 < y0 || c.y0 > y1) continue;
+            android.graphics.Bitmap b = bitmap(c);
+            if (b == null) continue;
+            double k = (double) c.w / b.getWidth(), KX = CarroMalha.KX, KY = CarroMalha.KY;
+            android.graphics.Matrix mt = new android.graphics.Matrix();
+            mt.setValues(new float[]{
+                (float) (KX * c.B[1] * k), (float) (KX * c.B[2] * k), (float) (KX * c.B[0] - x),
+                (float) (KY * c.A[1] * k), (float) (KY * c.A[2] * k), (float) (KY * c.A[0] - y),
+                0, 0, 1});
+            mp.camBmp.add(b); mp.camMat.add(mt);
+            if (mp.camBmp.size() >= 3) break;
+        }
         List<double[]> feitos = new ArrayList<>();
         for (CarroDados.Linha li : CarroDados.linhas) {
             int np = li.p.length / 2;
@@ -480,6 +528,25 @@ public class CarroTela extends Screen implements SurfaceCallback, LocationListen
             }
         }
         return mp;
+    }
+
+    /* imagens dos mapas oficiais já abertas (até 3 na memória; reduzidas para no máximo 2048 px) */
+    private final java.util.LinkedHashMap<String, android.graphics.Bitmap> camCache = new java.util.LinkedHashMap<>(4, 0.75f, true);
+    private android.graphics.Bitmap bitmap(CarroDados.Cam c) {
+        android.graphics.Bitmap b = camCache.get(c.arq);
+        if (b != null) return b;
+        try {
+            String f = new java.io.File(new java.io.File(getCarContext().getFilesDir(), CarroDados.PASTA_CAM), c.arq + ".jpg").getPath();
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f, o);
+            int amostra = 1; while (Math.max(o.outWidth, o.outHeight) / amostra > 2048) amostra *= 2;
+            o = new android.graphics.BitmapFactory.Options(); o.inSampleSize = amostra; o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+            b = android.graphics.BitmapFactory.decodeFile(f, o);
+        } catch (Throwable t) { b = null; }
+        if (b == null) return null;
+        camCache.put(c.arq, b);
+        while (camCache.size() > 3) { String k = camCache.keySet().iterator().next(); camCache.remove(k); }
+        return b;
     }
 
     /* trecho igual a um já desenhado: todos os pontos a menos de 20 m dele */

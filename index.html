@@ -480,6 +480,11 @@ function camFolha(){const m=M();if(!m)return;const at=CAMS[m.id]||"";
   $("#sh-b").querySelectorAll("[data-ck]").forEach(b=>b.onclick=()=>{if(b.dataset.ck)CAMS[m.id]=b.dataset.ck;else delete CAMS[m.id];LS.set("camadas",CAMS);fecharFolha();desenharMantendo();});
   $("#cam-op").oninput=e=>{CAMS._op=+e.target.value;LS.set("camadas",CAMS);const im=sv().querySelector("image");if(im)im.setAttribute("opacity",e.target.value);};}
 $("#b-cam").onclick=camFolha;$("#b-cam2").onclick=camFolha;
+/* pixel da imagem → lat/lon: ajusta um plano em 25 pontos (matriz da camada + georreferência do mapa) */
+function camGeoPx(m,c,W,H){const [a,b,cc,d,e,f]=c.m,P=[];for(let i=0;i<=4;i++)for(let j=0;j<=4;j++){const uu=i/4,vv=j/4,X=a*uu+cc*vv+e,Y=b*uu+d*vv+f;const g=n2g(m,X,Y);P.push([uu*W,vv*H,g[0],g[1]]);}
+  const fit=k=>{const S=[[0,0,0],[0,0,0],[0,0,0]],r=[0,0,0];P.forEach(p=>{const x=[1,p[0],p[1]];for(let q=0;q<3;q++){r[q]+=x[q]*p[k];for(let z=0;z<3;z++)S[q][z]+=x[q]*x[z];}});
+    const A=S.map((l,q)=>[...l,r[q]]);for(let q=0;q<3;q++){let pv=q;for(let z=q+1;z<3;z++)if(Math.abs(A[z][q])>Math.abs(A[pv][q]))pv=z;[A[q],A[pv]]=[A[pv],A[q]];for(let z=0;z<3;z++){if(z===q)continue;const k2=A[z][q]/A[q][q];for(let w=q;w<4;w++)A[z][w]-=k2*A[q][w];}}return A.map((l,q)=>l[3]/l[q]);};
+  return {A:fit(2),B:fit(3)};}
 /* copia um mapa oficial (já guardado no celular) para Meus mapas, com a georreferência pronta */
 function mmDB(){return new Promise((ok,er)=>{const r=indexedDB.open("meusmapas",1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore("mapas",{keyPath:"id"});const n=d.createObjectStore("notas",{keyPath:"id"});n.createIndex("mapa","mapa");};r.onsuccess=()=>ok(r.result);r.onerror=()=>er(r.error);});}
 async function paraMeusMapas(m,c,btn){if(!c)return;const tx0=btn.textContent;btn.disabled=true;btn.textContent="Copiando…";
@@ -489,11 +494,8 @@ async function paraMeusMapas(m,c,btn){if(!c)return;const tx0=btn.textContent;btn
     const u=await camAbrir(c,senhaEquipe());const blob=await (await fetch(u)).blob();
     const im=new Image();await new Promise((ok,er)=>{im.onload=ok;im.onerror=er;im.src=u;});const W=im.naturalWidth,H=im.naturalHeight;
     const t=document.createElement("canvas");t.width=220;t.height=Math.round(H*220/W);t.getContext("2d").drawImage(im,0,0,t.width,t.height);
-    /* pixel da imagem → lat/lon: ajusta um plano em 25 pontos (matriz da camada + georreferência do mapa) */
-    const [a,b,cc,d,e,f]=c.m,P=[];for(let i=0;i<=4;i++)for(let j=0;j<=4;j++){const uu=i/4,vv=j/4,X=a*uu+cc*vv+e,Y=b*uu+d*vv+f;const g=n2g(m,X,Y);P.push([uu*W,vv*H,g[0],g[1]]);}
-    const fit=k=>{const S=[[0,0,0],[0,0,0],[0,0,0]],r=[0,0,0];P.forEach(p=>{const x=[1,p[0],p[1]];for(let q=0;q<3;q++){r[q]+=x[q]*p[k];for(let z=0;z<3;z++)S[q][z]+=x[q]*x[z];}});
-      const A=S.map((l,q)=>[...l,r[q]]);for(let q=0;q<3;q++){let pv=q;for(let z=q+1;z<3;z++)if(Math.abs(A[z][q])>Math.abs(A[pv][q]))pv=z;[A[q],A[pv]]=[A[pv],A[q]];for(let z=0;z<3;z++){if(z===q)continue;const k2=A[z][q]/A[q][q];for(let w=q;w<4;w++)A[z][w]-=k2*A[q][w];}}return A.map((l,q)=>l[3]/l[q]);};
-    const rec={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),nome:`${m.nome}${m.acesso?" acesso":""} – ${c.nome}`,arq:c.arq,hash:chave,em:Date.now(),img:blob,thumb:t.toDataURL("image/jpeg",0.7),w:W,h:H,geo:{px:{A:fit(2),B:fit(3)}},oficial:1};
+    const G=camGeoPx(m,c,W,H);
+    const rec={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),nome:`${m.nome}${m.acesso?" acesso":""} – ${c.nome}`,arq:c.arq,hash:chave,em:Date.now(),img:blob,thumb:t.toDataURL("image/jpeg",0.7),w:W,h:H,geo:{px:G},oficial:1};
     await new Promise((ok,er)=>{const q=db.transaction("mapas","readwrite").objectStore("mapas").put(rec);q.onsuccess=ok;q.onerror=()=>er(q.error);});
     btn.textContent="✓ Copiado para Meus mapas";aviso("Copiado. Abra em 🗒️ Meus mapas para anotar.");}
   catch(e){btn.textContent=tx0;btn.disabled=false;aviso(e&&e.rede?"Esse mapa ainda não está guardado no celular. Com Wi‑Fi, toque em ⬇️ Guardar mapas oficiais.":"Não consegui copiar. Confira a senha da equipe.");}}
@@ -1029,7 +1031,13 @@ function rInfo(){const el=$("#info");
 /* ================= carregar, trocar fazenda, atualizar ================= */
 /* situação dos trechos: vem do painel toda madrugada (dados/situacao.json) */
 let SIT=null;
-function aplicarSit(){if(!DADOS||!SIT||!SIT.mapas)return;DADOS.fazendas.forEach(f=>f.mapas.forEach(m=>{const S=SIT.mapas[f.cod]||{};const k=(m.acesso?"A":"I");const s=m.fin==="implantacao"?(S[k+"i"]||S[k]):S[k];if(!s)return;
+/* trechos marcados ✔ Pronto no carro: verdes aqui até a situação do painel chegar */
+function aplicarFinCarro(){if(!DADOS)return;const F=LS.get("fin_carro",{})||{};let mud=false;
+  DADOS.fazendas.forEach(f=>f.mapas.forEach(m=>{const id=f.cod+(m.acesso?"-acesso":"")+(finA(m)==="implantacao"?"-imp":"");(m.trechos||[]).forEach(t=>{const k=id+"__"+t.n;if(!F[k])return;
+    const sitEm=SIT&&SIT.em?Date.parse(SIT.em):0;if((/^(pronto|g-ok)$/.test(t.st)&&sitEm>F[k].em)||Date.now()-F[k].em>7*864e5){delete F[k];mud=true;return;}t.st="pronto";});}));
+  if(mud)LS.set("fin_carro",F);}
+function aplicarSit(){aplicarSit0();aplicarFinCarro();}
+function aplicarSit0(){if(!DADOS||!SIT||!SIT.mapas)return;DADOS.fazendas.forEach(f=>f.mapas.forEach(m=>{const S=SIT.mapas[f.cod]||{};const k=(m.acesso?"A":"I");const s=m.fin==="implantacao"?(S[k+"i"]||S[k]):S[k];if(!s)return;
   m.trechos.forEach(t=>{const v=s[t.n];if(v){t.st=v[0];t.partes=v[1]||[];t.fin=v[2]||"";}});}));}
 async function buscarSit(forcar){try{const r=await fetch("dados/situacao.json"+(forcar?"?t="+Date.now():""),{cache:forcar?"no-store":"default"});if(!r.ok)return false;const d=await COFRE.json(r);
   const mudou=!SIT||d.em!==SIT.em;SIT=d;if(mudou){aplicarSit();if(typeof carroEnviar==="function")carroEnviar();}return mudou;}catch(e){return false;}}
@@ -1142,10 +1150,46 @@ $("#b-trava").onclick=()=>{TRAVA=!TRAVA;try{localStorage.setItem("mapa_trava_gir
 const CARRO_COR=st=>/^(pronto|g-ok)$/.test(st)?"#2E8B57":/^(agulhado|preparo|g-and)$/.test(st)?"#E0A100":/^(falta|g-zero)$/.test(st)?"#E58B83":"#A9ADA6";
 let carroT=0;
 function carroEnviar(){if(!window.EstradasApp||!EstradasApp.carroDados||!DADOS)return;clearTimeout(carroT);carroT=setTimeout(()=>{try{
-  const l=[];LISTA.forEach(m=>{if(!m.geo)return;const nome=m.nome+(m.acesso?" · Acesso":"");m.trechos.forEach(t=>{if(!t.pts||t.pts.length<2)return;const p=[];t.pts.forEach(q=>{const g=n2g(m,q[0],q[1]);p.push(+g[0].toFixed(6),+g[1].toFixed(6));});l.push({f:nome,n:t.n,c:CARRO_COR(t.st),k:t.fin==="cascalho"?1:0,p});});});
+  const l=[];LISTA.forEach(m=>{if(!m.geo)return;const nome=m.nome+(m.acesso?" · Acesso":"");m.trechos.forEach(t=>{if(!t.pts||t.pts.length<2)return;const p=[];t.pts.forEach(q=>{const g=n2g(m,q[0],q[1]);p.push(+g[0].toFixed(6),+g[1].toFixed(6));});l.push({f:nome,i:m.id,n:t.n,c:CARRO_COR(t.st),k:t.fin==="cascalho"?1:0,p});});});
   const pt=PONTOS.filter(x=>x.lat!=null).slice(0,400).map(x=>[+(+x.lat).toFixed(6),+(+x.lon).toFixed(6),x.tipo||"Ponto"]);
-  EstradasApp.carroDados(JSON.stringify({l,pt}));}catch(e){}},800);}
-async function carroRecolher(){if(!window.EstradasApp||!EstradasApp.carroPontos)return;let a=[];try{a=JSON.parse(EstradasApp.carroPontos()||"[]");}catch(e){return;}if(!a.length)return;
+  const AC=window.ACESSO,podeMapas=!AC||AC.pode("mapas"),pf=AC&&AC.pode("finalizar")?1:0;
+  const CM=LS.get("carro_cam",{})||{};const cam=podeMapas&&EstradasApp.carroCamada?Object.keys(CM).map(a=>Object.assign({a},CM[a])):[];
+  EstradasApp.carroDados(JSON.stringify({l,pt,pf,cam}));
+  if(EstradasApp.carroCamada){if(podeMapas)setTimeout(carroCamadas,3000);else{try{EstradasApp.carroCamadasLimpar();}catch(e){}LS.set("carro_cam",{});}}}catch(e){}},800);}
+/* mapa detalhado de estradas de cada fazenda (o mesmo PDF oficial do celular) vai para o carro, uma vez só.
+   Só os que já estão guardados no celular e só para quem tem liberação dos mapas. */
+const camDet=m=>{const cs=m.camadas||[];return cs.find(c=>/detalhad/i.test(c.nome))||cs.find(c=>/^(estradas|acessos)$/.test(c.k))||cs.find(c=>/estrada/i.test(c.nome))||null;};
+let carroCamRodando=false;
+async function carroCamadas(){if(carroCamRodando||!window.EstradasApp||!EstradasApp.carroCamada||!DADOS||!senhaEquipe())return;carroCamRodando=true;
+  try{const guard=await camGuardadas();let ja=[];try{ja=JSON.parse(EstradasApp.carroCamadas()||"[]");}catch(e){}const tem=new Set(ja);
+    const CM=LS.get("carro_cam",{})||{};let novo=0;
+    for(const m of LISTA){const c=camDet(m);if(!c||!m.geo||!guard.has(c.arq))continue;const a=String(c.arq).split("/").pop().replace(/\.json$/,"").replace(/[^A-Za-z0-9_-]/g,"_");
+      if(CM[a]&&tem.has(a)&&CM[a].v===c.arq+"|"+(c.kb||"")+"|"+(DADOS.versao||""))continue;
+      try{const u=await camAbrir(c,senhaEquipe());const blob=await (await fetch(u)).blob();
+        const im=new Image();await new Promise((ok,er)=>{im.onload=ok;im.onerror=er;im.src=u;});const W=im.naturalWidth,H=im.naturalHeight;URL.revokeObjectURL(u);
+        const b64=await new Promise((ok,er)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=er;r.readAsDataURL(blob);});
+        if(!EstradasApp.carroCamada(a,b64))continue;const G=camGeoPx(m,c,W,H);
+        CM[a]={A:G.A,B:G.B,w:W,h:H,v:c.arq+"|"+(c.kb||"")+"|"+(DADOS.versao||"")};LS.set("carro_cam",CM);novo++;}catch(e){}}
+    if(novo)carroEnviar();}finally{carroCamRodando=false;}}
+/* ✔ Pronto marcado no carro: entra no Painel de Campo do celular como conferência do trecho (igual a marcar lá),
+   e segue no próximo pacote/envio do painel. */
+function carroFinParaPainel(L){let C={},Q=[];try{C=JSON.parse(localStorage.getItem("painel_cache_v1")||"{}")||{};}catch(e){}try{Q=JSON.parse(localStorage.getItem("painel_fila_v1")||"[]")||[];}catch(e){}
+  const F=LS.get("fin_carro",{})||{};const AC=window.ACESSO,se=AC&&AC.sessao;let nome="";try{nome=localStorage.getItem("painel_meu_nome")||"";}catch(e){}
+  const hj=(()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");})();
+  const ok=[];
+  for(const [mid,n,em] of L){const m=LISTA.find(x=>x.id===mid);const t=m&&(m.trechos||[]).find(x=>x.n===+n);if(!t)continue;
+    const pid=C["mapas/"+mid]?mid:mid.replace(/-imp$/,"");const id=pid+"__"+t.n,d=C["trechos/"+id]||null;const Mp=C["mapas/"+pid];const tp=Mp&&(Mp.trechos||[]).find(x=>x.n===t.n);
+    const km=d&&d.km!=null&&d.km!==""?+String(d.km).replace(",","."):Math.round(((tp&&tp.m)||t.m||0)/10)/100;
+    const hist=d&&(d.partes||[]).length?[...(d.hist||[]),Object.assign({},d,{hist:undefined,id:undefined})].slice(-10):[];
+    const doc=Object.assign({mapa:pid,codigo:m.cod||"",n:t.n,km:d&&d.km!=null?d.km:"",tipo:d&&d.tipo||"",obs:d&&d.obs||"",partes:[]},d?JSON.parse(JSON.stringify(d)):{},
+      {partes:[{km,st:"pronto"}],data:hj,eps:"",frente:"",por:{nome:(se&&se.nome)||nome||"Carro"},em:new Date(em||Date.now()).toISOString(),hist,origem:"carro"});delete doc.id;
+    C["trechos/"+id]=doc;Q.push({op:"set",path:"trechos/"+id,data:doc,t:Date.now()});F[mid+"__"+t.n]={em:em||Date.now()};t.st="pronto";ok.push("T"+t.n+" "+m.nome);}
+  try{localStorage.setItem("painel_cache_v1",JSON.stringify(C));localStorage.setItem("painel_fila_v1",JSON.stringify(Q));}catch(e){}
+  LS.set("fin_carro",F);return ok;}
+async function carroRecolher(){if(!window.EstradasApp||!EstradasApp.carroPontos)return;
+  if(EstradasApp.carroFinais&&DADOS){let f=[];try{f=JSON.parse(EstradasApp.carroFinais()||"[]");}catch(e){}if(f.length){const ok=carroFinParaPainel(f);try{aplicar();}catch(e){}
+    if(ok.length)aviso(`🚗 ✔ Pronto no carro: ${ok.join(", ")}. Já está no Painel de Campo; envie o pacote do painel como de costume.`,9000);carroEnviar();}}
+  let a=[];try{a=JSON.parse(EstradasApp.carroPontos()||"[]");}catch(e){return;}if(!a.length)return;
   for(const [lat,lon,tipo,em] of a){const p={id:"p"+(em||Date.now()).toString(36)+Math.random().toString(36).slice(2,5),lat,lon,tipo:tipo||"Ponto",obs:"Marcado no carro",foto:null,fotos:[],vis:LS.get("pt_vis","geral"),fazenda:"",mapa:"",em:new Date(em||Date.now()).toISOString()};try{await DB.por(p);}catch(e){}}
   await carregarPontos();try{aplicar();}catch(e){}aviso(`🚗 ${a.length} ponto(s) marcados no carro entraram em Pontos marcados. Toque no pino para pôr foto.`,7000);carroEnviar();}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){carroRecolher();carroEnviar();}});

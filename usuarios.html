@@ -47,8 +47,8 @@ label.f{display:grid;gap:4px;font-weight:600}
 try{const t=JSON.parse(localStorage.getItem("tema")||'"escuro"');document.documentElement.setAttribute("data-tema",t);}catch(e){}
 const $=s=>document.querySelector(s),esc=t=>String(t==null?"":t).replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
 function av(t,ms){const a=$("#av");a.textContent=t;a.style.display="block";clearTimeout(av.t);av.t=setTimeout(()=>a.style.display="none",ms||3500);}
-const NOMES={mapas:"Mapas da empresa",meus:"Meus mapas",painel:"Painel de Campo",micro:"Microplanejamento",corrigir:"Corrigir lançamentos",brita:"Brita (conferir)",depositos:"Brita (depósitos)",rdo:"RDO / Planejado × Executado"};
-const PADRAO={tecnico:{mapas:1,meus:1,painel:1,brita:1,depositos:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1}};
+const NOMES={mapas:"Mapas da empresa",meus:"Meus mapas",painel:"Painel de Campo",micro:"Microplanejamento",corrigir:"Corrigir lançamentos",brita:"Brita (conferir)",depositos:"Brita (depósitos)",rdo:"RDO / Planejado × Executado",finalizar:"Marcar trecho pronto (carro e campo)"};
+const PADRAO={tecnico:{mapas:1,meus:1,painel:1,brita:1,depositos:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1}};
 let K="";try{K=JSON.parse(localStorage.getItem("brita_chave")||'""');}catch(e){}
 const srv=()=>{try{return localStorage.getItem("brita_servidor")||window.BRITA_SERVIDOR||"";}catch(e){return window.BRITA_SERVIDOR||"";}};
 async function post(o){const r=await fetch(srv(),{method:"POST",body:JSON.stringify(Object.assign({chave:K},o))});const j=await r.json();if(!j.ok)throw new Error(j.erro||"Erro");return j;}

@@ -229,7 +229,7 @@ function abaUsu() { var sh = aba(ABA_USU, COL_USU); var h = sh.getRange(1, 1, 1,
   if (h.length < COL_USU.length || COL_USU.some(function (c, i) { return h[i] !== c; })) sh.getRange(1, 1, 1, COL_USU.length).setValues([COL_USU]).setFontWeight("bold"); return sh; }
 function emailAdmin() { var e = prop("EMAIL_ADMIN"); if (!e) { try { e = Session.getEffectiveUser().getEmail(); if (e) setProp("EMAIL_ADMIN", e); } catch (x) {} } return e || ""; }
 function mandarEmail(para, assunto, texto) { try { if (para) MailApp.sendEmail({ to: para, subject: assunto, body: texto, name: "Estradas Sucuriú" }); } catch (x) {} }
-var PERMS = ["mapas", "meus", "painel", "micro", "corrigir", "brita", "depositos", "rdo"];
+var PERMS = ["mapas", "meus", "painel", "micro", "corrigir", "brita", "depositos", "rdo", "finalizar"];
 function prop(k) { return PropertiesService.getScriptProperties().getProperty(k) || ""; }
 function setProp(k, v) { PropertiesService.getScriptProperties().setProperty(k, String(v)); }
 function segredo() { var s = prop("SEGREDO"); if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); setProp("SEGREDO", s); } return s; }
