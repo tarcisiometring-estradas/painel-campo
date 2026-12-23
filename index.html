@@ -1077,22 +1077,27 @@ window.addEventListener("online",()=>buscarDados(true));
 
 /* código de acesso simples da equipe (só evita curioso; não é segurança) */
 const PIN_H="7c14d3";function h(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return (x%0xffffff).toString(16).padStart(6,"0");}
+let CHAVE_TENTADA=null,ERRO_CHAVE=null;
 async function iniciar(){await carregarPontos();
   const r=await fetch("dados/mapas.json").catch(()=>null);if(!r||!r.ok){document.body.innerHTML='<div style="padding:24px">Abra o app uma vez com internet para baixar os mapas.</div>';return;}
-  try{DADOS=await COFRE.json(r);}catch(e){semChave(e);return;}await buscarSit(false);montarLista();setTimeout(()=>{carroRecolher();carroEnviar();},1500);const k=LISTA.findIndex(m=>m.id===LS.get("mapa",""));I=k>=0?k:0;desenhar();home();brHome();brFila().then(brBaixar);if(location.hash.startsWith("#ver="))verAbrir();
+  CHAVE_TENTADA=COFRE.chave();try{DADOS=await COFRE.json(r);}catch(e){semChave(e);return;}await buscarSit(false);montarLista();setTimeout(()=>{carroRecolher();carroEnviar();},1500);const k=LISTA.findIndex(m=>m.id===LS.get("mapa",""));I=k>=0?k:0;desenhar();home();brHome();brFila().then(brBaixar);if(location.hash.startsWith("#ver="))verAbrir();
   if(navigator.onLine)setTimeout(()=>buscarDados(true),2500);}
 function entrar(){$("#pin").style.display="none";iniciar();}
 /* mapas da empresa trancados: só abre para quem o supervisor liberou (a chave vem do servidor ao entrar) */
-function semChave(e){const p=$("#pin");p.style.display="grid";const errada=e&&e.message==="chave";
+function semChave(e){ERRO_CHAVE=e;const p=$("#pin");p.style.display="grid";const errada=e&&e.message==="chave";
+  let ses=null;try{ses=JSON.parse(localStorage.getItem("acesso")||"null");}catch(x){}
   p.innerHTML=`<div class="box" style="max-width:380px"><b style="font-size:19px">MalhaMaps</b>
-  <div class="muted">${errada?"A chave dos mapas mudou ou foi retirada deste celular.":"Os mapas da empresa são só para quem o supervisor liberou."} Entre com o seu usuário para abrir.</div>
-  <button class="btn pri" id="sc-ent" style="min-height:52px">👤 Entrar com meu usuário</button>
+  <div class="muted">${ses?`Você já entrou como <b>${esc(ses.nome||ses.usuario)}</b>. ${errada?"Mas a senha dos mapas cadastrada no servidor está errada. Avise o supervisor. Depois que ele corrigir, toque em Tentar de novo.":"Mas os mapas da empresa não estão liberados para o seu usuário. Fale com o supervisor."}`:(errada?"A chave dos mapas mudou ou foi retirada deste celular.":"Os mapas da empresa são só para quem o supervisor liberou.")+" Entre com o seu usuário para abrir."}</div>
+  ${ses?`<button class="btn pri" id="sc-rec" style="min-height:52px">⟳ Tentar de novo</button>`:`<button class="btn pri" id="sc-ent" style="min-height:52px">👤 Entrar com meu usuário</button>`}
   <a class="btn" href="meusmapas.html" style="min-height:52px;display:grid;place-items:center;text-decoration:none">🗺️ Abrir só Meus mapas</a>
   <details><summary class="muted" style="cursor:pointer">Tenho a senha da equipe</summary><div style="display:grid;gap:8px;margin-top:8px"><input id="sc-s" class="btn" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Senha da equipe" style="text-align:left"><button class="btn" id="sc-ok">Abrir</button></div></details>
   <div class="muted" id="sc-m"></div></div>`;
-  $("#sc-ent").onclick=()=>{if(window.ACESSO_tela)ACESSO_tela(false);else $("#sc-m").textContent="Carregando… tente de novo em 2 segundos.";};
+  if($("#sc-rec"))$("#sc-rec").onclick=()=>location.reload();
+  if($("#sc-ent"))$("#sc-ent").onclick=()=>{if(window.ACESSO_tela)ACESSO_tela(false);else $("#sc-m").textContent="Carregando… tente de novo em 2 segundos.";};
   $("#sc-ok").onclick=()=>{const v=senhaLimpa($("#sc-s").value);if(!v)return;try{localStorage.setItem("painel_senha",v);}catch(x){}location.reload();};}
-window.addEventListener("acesso-mudou",()=>{const temChave=!!COFRE.chave();if(!DADOS&&temChave)location.reload();if(DADOS&&!temChave)location.reload();});
+/* recarrega só se a chave for OUTRA (a mesma chave errada fazia o app recarregar sem parar) */
+window.addEventListener("acesso-mudou",()=>{const k=COFRE.chave();if(DADOS){if(!k)location.reload();return;}
+  if(k&&CHAVE_TENTADA!==null&&k!==CHAVE_TENTADA){location.reload();return;}if(ERRO_CHAVE)semChave(ERRO_CHAVE);});
 function tema(t){document.documentElement.setAttribute("data-tema",t);LS.set("tema",t);document.querySelectorAll("#h-tema [data-tema]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.tema===t));
   const mc=document.querySelector('meta[name=theme-color]');if(mc)mc.content=t==="escuro"?"#1F2420":"#F2F1EC";}
 document.querySelectorAll("#h-tema [data-tema]").forEach(b=>b.onclick=()=>tema(b.dataset.tema));tema(LS.get("tema","escuro"));
