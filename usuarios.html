@@ -19,67 +19,112 @@ label.f{display:grid;gap:4px;font-weight:600}
 .ch input{width:20px;height:20px;accent-color:var(--ok)}
 .tag{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;border:1px solid var(--ln)}
 .tag.blk{color:var(--danger);border-color:var(--danger)}.tag.ped{color:var(--and);border-color:var(--and)}
-#av{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:#000c;color:#fff;padding:10px 14px;border-radius:12px;display:none;z-index:9;max-width:90vw;text-align:center}
+#av{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:none;z-index:9;width:min(620px,94vw);align-items:center;gap:12px;padding:14px 16px;border-radius:14px;color:#fff;font-weight:600;background:#3A423B;box-shadow:0 6px 24px #0005}
+#av.ok{background:#1F6B40}#av.erro{background:#9A3324}#av span{flex:1}
+#av button{background:transparent;border:1px solid #fff8;color:#fff;border-radius:10px;min-height:38px;padding:0 12px;font:inherit;cursor:pointer}
+.btn:disabled{opacity:.65;cursor:wait}
+.gira{width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:g .8s linear infinite;flex:none}@keyframes g{to{transform:rotate(360deg)}}
+.st{font-size:14px;font-weight:600}.st:empty{display:none}.st.ok{color:#2E8B57}.st.erro{color:var(--danger)}.st.at{color:var(--and)}
+:root[data-tema="claro"] .st.at,:root[data-tema="sol"] .st.at{color:#8A6200}
+.card.novo{border:2px solid var(--ok)}.tag.lib{color:#fff;background:#1F6B40;border-color:#1F6B40}
 </style></head><body>
 <div class="w">
   <div class="row"><a class="btn" href="./">‹ Início</a><h1 style="flex:1">Usuários e acessos</h1></div>
   <div id="pede" class="card"><h2>Senha do administrador</h2><div class="muted">A senha da gestão (a mesma do Codigo.gs).</div>
-    <input id="k" type="password" autocomplete="current-password"><button class="btn pri" id="k-ok">Entrar</button></div>
+    <input id="k" type="password" autocomplete="current-password"><button class="btn pri" id="k-ok">Entrar</button><div class="st" id="k-st" role="status"></div></div>
   <div id="tudo" style="display:none;gap:14px">
+    <div class="card"><div class="row"><span class="st ok" style="flex:1">✓ Senha certa: você está como administrador</span><button class="btn" id="b-at">⟳ Atualizar lista</button><button class="btn" id="b-sair">Sair</button></div></div>
+    <div id="pend"></div>
     <div class="card"><h2>Regras gerais</h2>
       <label class="ch"><input type="checkbox" id="c-ex"><span><b>Exigir login</b><br><span class="muted">Ligado: só entra quem tem usuário. Desligado: o app funciona como antes (para os testes).</span></span></label>
       <label class="ch"><input type="checkbox" id="c-au"><span><b>Liberar automático pela função</b><br><span class="muted">Desligado (recomendado no começo): todo cadastro novo espera você liberar. Ligado: quem se cadastra já entra com os acessos padrão da função.</span></span></label>
-      <label class="f">Senha dos mapas oficiais da equipe<input id="c-km" type="password" placeholder="Digite só para trocar"><span class="muted" id="c-kms"></span></label>
+      <label class="f">Senha dos mapas oficiais da equipe<input id="c-km" type="password" autocomplete="new-password" placeholder="Digite só para trocar"><span class="muted" id="c-kms"></span></label>
       <div class="muted">Com isso, quem entra com usuário recebe a senha dos mapas sozinho — ninguém precisa saber ela.</div>
-      <button class="btn pri" id="c-sv">Salvar regras</button></div>
+      <button class="btn pri" id="c-sv">Salvar regras</button><div class="st" id="c-st" role="status"></div></div>
     <div class="card"><h2>Novo usuário</h2>
       <div class="row"><label class="f" style="flex:1 1 180px">Nome<input id="n-nome" placeholder="Ex.: João Silva"></label><label class="f" style="flex:1 1 140px">Usuário<input id="n-usu" autocapitalize="none" placeholder="Ex.: joao"></label></div>
       <div class="row"><label class="f" style="flex:1 1 140px">Senha inicial<input id="n-sen" placeholder="mín. 4 caracteres"></label><label class="f" style="flex:1 1 140px">Papel<select id="n-pap"><option value="tecnico">Técnico</option><option value="supervisor">Supervisor</option></select></label></div>
       <button class="btn pri" id="n-ok">Criar usuário</button></div>
-    <div id="pend"></div>
+    <h2 id="lt">Usuários</h2>
     <div id="lista" style="display:grid;gap:10px"></div>
   </div>
 </div>
-<div id="av"></div>
+<div id="av" role="status" aria-live="polite"></div>
+<script src="lib/cofre.js"></script>
 <script src="brita/config.js"></script>
 <script>
 "use strict";
 try{const t=JSON.parse(localStorage.getItem("tema")||'"escuro"');document.documentElement.setAttribute("data-tema",t);}catch(e){}
 const $=s=>document.querySelector(s),esc=t=>String(t==null?"":t).replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
-function av(t,ms){const a=$("#av");a.textContent=t;a.style.display="block";clearTimeout(av.t);av.t=setTimeout(()=>a.style.display="none",ms||3500);}
+function av(t,tipo){const a=$("#av");a.className=tipo||"";a.innerHTML=`<span>${esc(t)}</span><button>Fechar</button>`;a.style.display="flex";a.querySelector("button").onclick=()=>a.style.display="none";clearTimeout(av.t);if(tipo==="ok")av.t=setTimeout(()=>a.style.display="none",10000);}
+function st(id,t,tipo){const e=$(id);e.textContent=t||"";e.className="st "+(tipo||"");}
+/* todo botão que fala com o servidor passa por aqui: mostra que está trabalhando, trava os outros e diz se deu certo ou não */
+let OCUPADO=false;
+async function fazer(b,enquanto,fn){if(OCUPADO){av("Espere terminar o que já está sendo salvo.");return false;}
+  OCUPADO=true;const t=b.innerHTML,bs=[...document.querySelectorAll("button")].filter(x=>!x.disabled&&!x.closest("#av"));bs.forEach(x=>x.disabled=true);b.innerHTML=`<i class="gira"></i> ${esc(enquanto)}`;
+  try{const m=await fn();if(m)av("✓ "+m,"ok");return true;}
+  catch(e){av("✕ Não deu certo: "+e.message,"erro");return false;}
+  finally{OCUPADO=false;bs.forEach(x=>x.disabled=false);if(b.isConnected)b.innerHTML=t;}}
 const NOMES={mapas:"Mapas da empresa",meus:"Meus mapas",painel:"Painel de Campo",micro:"Microplanejamento",corrigir:"Corrigir lançamentos",brita:"Brita (conferir)",depositos:"Brita (depósitos)",rdo:"RDO / Planejado × Executado",finalizar:"Marcar trecho pronto (carro e campo)"};
 const PADRAO={tecnico:{mapas:1,meus:1,painel:1,brita:1,depositos:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1}};
 let K="";try{K=JSON.parse(localStorage.getItem("brita_chave")||'""');}catch(e){}
 const srv=()=>{try{return localStorage.getItem("brita_servidor")||window.BRITA_SERVIDOR||"";}catch(e){return window.BRITA_SERVIDOR||"";}};
-async function post(o){const r=await fetch(srv(),{method:"POST",body:JSON.stringify(Object.assign({chave:K},o))});const j=await r.json();if(!j.ok)throw new Error(j.erro||"Erro");return j;}
-async function carregar(){try{const j=await post({a:"usuarios"});$("#pede").style.display="none";$("#tudo").style.display="grid";try{localStorage.setItem("brita_chave",JSON.stringify(K));}catch(e){}montar(j);}
-  catch(e){$("#pede").style.display="grid";$("#tudo").style.display="none";if(K)av(/senha/.test(e.message)?"Senha do administrador errada.":"Sem resposta do servidor: precisa de internet.");}}
-function montar(j){$("#c-ex").checked=!!j.exigir;$("#c-au").checked=!!j.auto;
+async function post(o){const c=new AbortController(),t=setTimeout(()=>c.abort(),45000);let r,j;
+  try{r=await fetch(srv(),{method:"POST",body:JSON.stringify(Object.assign({chave:K},o)),signal:c.signal});j=await r.json();}
+  catch(e){throw new Error(o.a==="usuarios"?"o servidor não respondeu. Confira a internet e tente de novo.":"o servidor não respondeu. Toque em ⟳ Atualizar lista para ver se chegou a salvar, antes de tentar de novo.");}
+  finally{clearTimeout(t);}
+  if(!j.ok)throw new Error(/senha da gest/.test(j.erro||"")?"senha do administrador errada.":(j.erro||"erro no servidor."));return j;}
+function guardaK(){try{K?localStorage.setItem("brita_chave",JSON.stringify(K)):localStorage.removeItem("brita_chave");}catch(e){}}
+function tela(dentro){$("#pede").style.display=dentro?"none":"grid";$("#tudo").style.display=dentro?"grid":"none";}
+async function carregar(){const j=await post({a:"usuarios"});tela(true);guardaK();montar(j);confereMapas();}
+/* confere se a senha dos mapas abre mesmo os mapas (se estiver errada, ninguém vê os mapas da empresa) */
+let ARQ=null;async function abreMapas(senha){if(!ARQ){const r=await fetch("dados/situacao.json",{cache:"no-store"});if(!r.ok)throw new Error("rede");ARQ=await r.json();}if(!COFRE.trancado(ARQ))return true;try{await COFRE.abrir(ARQ,senha);return true;}catch(e){if(e.chave)return false;throw e;}}
+async function confereMapas(){const e=$("#c-kms");try{const r=await post({a:"entrar",usuario:"admin",senha:K,aparelho:"conferencia"});
+    if(!r.chaveMapas){e.className="st erro";e.textContent="✕ Ainda não cadastrada: quem entrar não vai ver os mapas da empresa.";return;}
+    const ok=await abreMapas(r.chaveMapas);e.className="st "+(ok?"ok":"erro");e.textContent=ok?"✓ Cadastrada e conferida: abre os mapas.":"✕ A senha cadastrada NÃO abre os mapas. Digite a senha certa dos mapas e salve.";}catch(x){}}
+let REGRA="";const regra=()=>[$("#c-ex").checked,$("#c-au").checked,$("#c-km").value.trim()].join("|");
+function mudou(){regra()!==REGRA?st("#c-st","● Mudança ainda não salva. Clique em Salvar regras.","at"):st("#c-st","");}
+["#c-ex","#c-au","#c-km"].forEach(q=>$(q).addEventListener("input",mudou));
+/* mostra o cartão da pessoa que acabou de mudar */
+function destacar(usu,txt){const c=[...document.querySelectorAll("[data-u]")].find(x=>x.dataset.u===usu);if(!c)return;c.classList.add("novo");c.querySelector(".row").insertAdjacentHTML("beforeend",`<span class="tag lib">✓ ${esc(txt)}</span>`);c.scrollIntoView({block:"center",behavior:"smooth"});}
+/* só diz que deu certo depois de conferir na lista que o servidor devolveu */
+const achar=(j,usu)=>{const u=j.usuarios.find(x=>x.usuario===usu);if(!u)throw new Error("o servidor respondeu, mas não achei esse usuário na lista. Toque em ⟳ Atualizar lista.");return u;};
+function montar(j,regras){if(regras||!REGRA||regra()===REGRA){$("#c-ex").checked=!!j.exigir;$("#c-au").checked=!!j.auto;$("#c-km").value="";REGRA=regra();mudou();}
   const pend=j.usuarios.filter(u=>u.status==="aguardando");
   $("#pend").innerHTML=pend.length?`<div class="card" style="border-color:var(--and)"><h2>Aguardando liberação · ${pend.length}</h2>${pend.map(u=>`<div style="display:grid;gap:6px;border-top:1px solid var(--ln);padding-top:8px" data-pd="${esc(u.usuario)}"><div><b>${esc(u.nome)}</b> <span class="muted">· ${esc(u.usuario)} · ${esc(u.email)} · diz ser ${u.papel==="supervisor"?"Supervisor":"Técnico"} · ${esc(u.aparelho)}</span></div>
     <div class="row"><select data-pp style="width:auto"><option value="tecnico" ${u.papel!=="supervisor"?"selected":""}>Liberar como Técnico</option><option value="supervisor" ${u.papel==="supervisor"?"selected":""}>Liberar como Supervisor</option></select><button class="btn pri" data-ok>Liberar</button><button class="btn dan" data-no>Recusar</button></div></div>`).join("")}</div>`:"";
   document.querySelectorAll("[data-pd]").forEach(c=>{const usu=c.dataset.pd;
-    c.querySelector("[data-ok]").onclick=async()=>{const papel=c.querySelector("[data-pp]").value;try{montar(await post({a:"usuario_salvar",u:{usuario:usu,papel,status:"ativo",perms:PADRAO[papel]}}));av("Liberado.");}catch(e){av(e.message);}};
-    c.querySelector("[data-no]").onclick=async()=>{try{montar(await post({a:"usuario_salvar",u:{usuario:usu,status:"recusado"}}));av("Cadastro recusado.");}catch(e){av(e.message);}};});
-  j={...j,usuarios:j.usuarios.filter(u=>u.status!=="aguardando")};$("#c-kms").textContent=j.temChaveMapas?"✓ Já cadastrada.":"Ainda não cadastrada.";
+    c.querySelector("[data-ok]").onclick=e=>{const papel=c.querySelector("[data-pp]").value;fazer(e.currentTarget,"Liberando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,papel,status:"ativo",perms:PADRAO[papel]}}),u=achar(j,usu);if(u.status!=="ativo")throw new Error("o servidor não liberou "+u.nome+".");montar(j);destacar(usu,"Liberado agora");return u.nome+" liberado como "+(papel==="supervisor"?"Supervisor":"Técnico")+". Ele já pode entrar no app.";});};
+    c.querySelector("[data-no]").onclick=e=>fazer(e.currentTarget,"Recusando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,status:"recusado"}});montar(j);return "Cadastro de "+achar(j,usu).nome+" recusado.";});});
+  j={...j,usuarios:j.usuarios.filter(u=>u.status!=="aguardando")};if(!$("#c-kms").textContent)$("#c-kms").textContent=j.temChaveMapas?"Já cadastrada.":"Ainda não cadastrada.";$("#lt").textContent="Usuários · "+j.usuarios.length;
   $("#lista").innerHTML=j.usuarios.length?j.usuarios.map(u=>`<div class="card" data-u="${esc(u.usuario)}">
     <div class="row"><b style="flex:1">${esc(u.nome||u.usuario)}</b><span class="tag">${u.papel==="supervisor"?"Supervisor":"Técnico"}</span>${u.status==="recusado"?`<span class="tag blk">Recusado</span>`:""}${u.bloqueado?`<span class="tag blk">Bloqueado</span>`:""}${u.pedido?`<span class="tag ped">Pediu outro celular</span>`:""}</div>
     <div class="muted">Usuário: <b>${esc(u.usuario)}</b>${u.email?" · "+esc(u.email):""} · Celular: ${esc(u.aparelho||"ainda não entrou")}${u.ultimo?" · último acesso "+new Date(u.ultimo).toLocaleString("pt-BR"):""}${u.pedido?`<br>Tentou entrar em: ${esc(u.pedido)}`:""}</div>
     <div class="chs">${j.perms.map(p=>`<label class="ch"><input type="checkbox" data-p="${p}" ${u.perms&&u.perms[p]?"checked":""}><span>${NOMES[p]||p}</span></label>`).join("")}</div>
     <div class="row"><button class="btn pri" data-a="salvar">Salvar acessos</button><button class="btn" data-a="senha">Trocar senha</button><button class="btn" data-a="aparelho">${u.pedido?"Liberar o celular novo":"Liberar outro celular"}</button><button class="btn dan" data-a="bloq">${u.bloqueado?"Desbloquear":"Bloquear"}</button></div><div data-cf></div></div>`).join(""):`<div class="muted">Nenhum usuário ainda. Crie acima.</div>`;
   document.querySelectorAll("[data-u]").forEach(c=>{const u=j.usuarios.find(x=>x.usuario===c.dataset.u);
-    c.querySelector('[data-a="salvar"]').onclick=async()=>{const perms={};c.querySelectorAll("[data-p]").forEach(i=>{if(i.checked)perms[i.dataset.p]=true;});try{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,perms}}));av("Acessos de "+u.nome+" salvos. Valem quando o celular dele pegar internet.");}catch(e){av(e.message);}};
+    c.querySelector('[data-a="salvar"]').onclick=e=>{const perms={};c.querySelectorAll("[data-p]").forEach(i=>{if(i.checked)perms[i.dataset.p]=true;});fazer(e.currentTarget,"Salvando…",async()=>{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,perms}}));destacar(u.usuario,"Salvo");return "Acessos de "+u.nome+" salvos. Valem quando o celular dele pegar internet.";});};
     c.querySelector('[data-a="senha"]').onclick=()=>{c.querySelector("[data-cf]").innerHTML=`<div class="row"><input data-ns placeholder="Nova senha" style="flex:1 1 160px"><button class="btn pri" data-ok>Salvar senha</button></div>`;
-      c.querySelector("[data-ok]").onclick=async()=>{const v=c.querySelector("[data-ns]").value.trim();if(v.length<4){av("Mínimo 4 caracteres.");return;}try{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,senha:v}}));av("Senha trocada.");}catch(e){av(e.message);}};};
+      c.querySelector("[data-ok]").onclick=e=>{const v=c.querySelector("[data-ns]").value.trim();if(v.length<4){av("A senha precisa de no mínimo 4 caracteres.","erro");return;}fazer(e.currentTarget,"Salvando…",async()=>{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,senha:v}}));destacar(u.usuario,"Senha trocada");return "Senha de "+u.nome+" trocada.";});};};
     c.querySelector('[data-a="aparelho"]').onclick=()=>{c.querySelector("[data-cf]").innerHTML=`<div class="row"><span class="muted" style="flex:1">O celular atual de ${esc(u.nome)} sai do app na próxima vez que pegar internet, e o próximo celular em que ele entrar fica liberado.</span><button class="btn pri" data-ok>Confirmar</button></div>`;
-      c.querySelector("[data-ok]").onclick=async()=>{try{montar(await post({a:"aparelho_liberar",usuario:u.usuario}));av("Pronto: ele pode entrar no celular novo.");}catch(e){av(e.message);}};};
+      c.querySelector("[data-ok]").onclick=e=>fazer(e.currentTarget,"Liberando…",async()=>{montar(await post({a:"aparelho_liberar",usuario:u.usuario}));destacar(u.usuario,"Celular liberado");return u.nome+" já pode entrar no celular novo.";});};
     c.querySelector('[data-a="bloq"]').onclick=()=>{c.querySelector("[data-cf]").innerHTML=`<div class="row"><span class="muted" style="flex:1">${u.bloqueado?"Desbloquear":"Bloquear"} ${esc(u.nome)}?${u.bloqueado?"":" Ele sai do app na próxima vez que pegar internet."}</span><button class="btn ${u.bloqueado?"pri":"dan"}" data-ok>Sim</button></div>`;
-      c.querySelector("[data-ok]").onclick=async()=>{try{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,bloqueado:!u.bloqueado}}));}catch(e){av(e.message);}};};});}
-$("#k-ok").onclick=()=>{K=$("#k").value.trim();carregar();};
-$("#c-sv").onclick=async()=>{try{montar(await post({a:"acesso_config",exigir:$("#c-ex").checked,auto:$("#c-au").checked,chaveMapas:$("#c-km").value.trim()}));$("#c-km").value="";av("Regras salvas.");}catch(e){av(e.message);}};
-$("#n-ok").onclick=async()=>{const p=$("#n-pap").value,u={nome:$("#n-nome").value.trim(),usuario:$("#n-usu").value.trim(),senha:$("#n-sen").value.trim(),papel:p,perms:PADRAO[p]};
-  if(!u.nome||!u.usuario||u.senha.length<4){av("Preencha nome, usuário e senha (mín. 4).");return;}
-  try{montar(await post({a:"usuario_salvar",u}));["#n-nome","#n-usu","#n-sen"].forEach(s=>$(s).value="");av("Usuário criado. Passe o usuário e a senha para ele.");}catch(e){av(e.message);}};
-if(K)carregar();
+      c.querySelector("[data-ok]").onclick=e=>fazer(e.currentTarget,"Salvando…",async()=>{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,bloqueado:!u.bloqueado}}));destacar(u.usuario,u.bloqueado?"Desbloqueado":"Bloqueado");return u.nome+(u.bloqueado?" desbloqueado.":" bloqueado.");});};});}
+async function entrar(){if(OCUPADO)return;const v=$("#k").value.trim();if(!v){st("#k-st","✕ Digite a senha.","erro");return;}
+  K=v;st("#k-st","Conferindo a senha…","at");let erro="";await fazer($("#k-ok"),"Conferindo…",async()=>{try{await carregar();}catch(e){erro=e.message;throw e;}return "Senha certa. Você está como administrador.";});
+  if(erro){K="";st("#k-st","✕ "+erro[0].toUpperCase()+erro.slice(1),"erro");}else{$("#k").value="";st("#k-st","");}}
+$("#k-ok").onclick=entrar;$("#k").onkeydown=e=>{if(e.key==="Enter")entrar();};
+$("#b-at").onclick=e=>fazer(e.currentTarget,"Atualizando…",async()=>{await carregar();return "Lista atualizada.";});
+$("#b-sair").onclick=()=>{K="";guardaK();tela(false);};
+$("#c-sv").onclick=async e=>{const km=$("#c-km").value.trim(),ok=await fazer(e.currentTarget,"Salvando…",async()=>{
+    if(km){let abre;try{abre=await abreMapas(km);}catch(x){throw new Error("não consegui conferir a senha dos mapas agora. Nada foi mudado.");}if(!abre)throw new Error("essa senha não abre os mapas da empresa, então nada foi mudado. Para salvar só as regras, deixe o campo da senha dos mapas vazio.");}
+    const ex=$("#c-ex").checked,au=$("#c-au").checked,j=await post({a:"acesso_config",exigir:ex,auto:au,chaveMapas:km});if(!!j.exigir!==ex||!!j.auto!==au)throw new Error("o servidor não guardou as regras.");montar(j,true);confereMapas();
+    return "Regras salvas. Exigir login: "+(ex?"ligado":"desligado")+". Liberar automático: "+(au?"ligado":"desligado")+".";});
+  if(ok)st("#c-st","✓ Regras salvas às "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}),"ok");else st("#c-st","✕ Não salvou. Veja o aviso embaixo.","erro");};
+$("#n-ok").onclick=e=>{const p=$("#n-pap").value,u={nome:$("#n-nome").value.trim(),usuario:$("#n-usu").value.trim().toLowerCase().replace(/\s+/g,"."),senha:$("#n-sen").value.trim(),papel:p,perms:PADRAO[p]};
+  if(!u.nome||!u.usuario||u.senha.length<4){av("Preencha nome, usuário e senha (mínimo 4 caracteres).","erro");return;}
+  fazer(e.currentTarget,"Criando…",async()=>{const L=await post({a:"usuarios"});if(u.usuario==="admin"||L.usuarios.some(x=>x.usuario===u.usuario))throw new Error("o usuário "+u.usuario+" já existe. Escolha outro.");
+    const j=await post({a:"usuario_salvar",u});achar(j,u.usuario);montar(j);["#n-nome","#n-usu","#n-sen"].forEach(q=>$(q).value="");destacar(u.usuario,"Criado agora");return "Usuário "+u.usuario+" criado. Passe o usuário e a senha para "+u.nome+".";});};
+if(K){st("#k-st","Entrando com a senha guardada…","at");carregar().then(()=>st("#k-st",""),e=>{st("#k-st","✕ "+e.message[0].toUpperCase()+e.message.slice(1),"erro");tela(false);});}
 </script>
 </body></html>
