@@ -274,7 +274,7 @@ function sessao(d) {
 function listarUsuarios() { return { ok: true, usuarios: lerUsuarios().map(publico), exigir: prop("EXIGIR_LOGIN") === "1", auto: prop("AUTO_APROVAR") === "1", temChaveMapas: !!prop("CHAVE_MAPAS"), emailAdmin: emailAdmin(), perms: PERMS }; }
 /* a própria pessoa se cadastra; fica AGUARDANDO até o administrador liberar (ou libera sozinho se "liberar automático" estiver ligado) */
 function cadastrar(d) {
-  var usu = normUsu(d.usuario), senha = String(d.senha || ""), email = String(d.email || "").trim().toLowerCase(), papel = d.funcao === "supervisor" ? "supervisor" : "tecnico";
+  var usu = normUsu(d.usuario), senha = String(d.senha || ""), email = String(d.email || "").trim().toLowerCase(), papel = "tecnico"; /* todos entram como técnico; só o administrador muda a função */
   if (!usu || usu === "admin" || !/^[a-z0-9._-]{3,30}$/.test(usu)) throw new Error("Usuário: de 3 a 30 letras ou números, sem espaço.");
   if (senha.length < 6) throw new Error("A senha precisa ter pelo menos 6 caracteres.");
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Digite um e-mail válido (é por ele que você recupera a senha).");
