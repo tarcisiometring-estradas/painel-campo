@@ -486,7 +486,8 @@ function camGeoPx(m,c,W,H){const [a,b,cc,d,e,f]=c.m,P=[];for(let i=0;i<=4;i++)fo
     const A=S.map((l,q)=>[...l,r[q]]);for(let q=0;q<3;q++){let pv=q;for(let z=q+1;z<3;z++)if(Math.abs(A[z][q])>Math.abs(A[pv][q]))pv=z;[A[q],A[pv]]=[A[pv],A[q]];for(let z=0;z<3;z++){if(z===q)continue;const k2=A[z][q]/A[q][q];for(let w=q;w<4;w++)A[z][w]-=k2*A[q][w];}}return A.map((l,q)=>l[3]/l[q]);};
   return {A:fit(2),B:fit(3)};}
 /* copia um mapa oficial (já guardado no celular) para Meus mapas, com a georreferência pronta */
-function mmDB(){return new Promise((ok,er)=>{const r=indexedDB.open("meusmapas",1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore("mapas",{keyPath:"id"});const n=d.createObjectStore("notas",{keyPath:"id"});n.createIndex("mapa","mapa");};r.onsuccess=()=>ok(r.result);r.onerror=()=>er(r.error);});}
+/* banco vazio, sem nada dentro, deixado por versão antiga: refaz */
+function mmDB(){return new Promise((ok,er)=>{const r=indexedDB.open("meusmapas",1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore("mapas",{keyPath:"id"});const n=d.createObjectStore("notas",{keyPath:"id"});n.createIndex("mapa","mapa");};r.onsuccess=()=>{if(!r.result.objectStoreNames.contains("mapas")){r.result.close();const x=indexedDB.deleteDatabase("meusmapas");x.onsuccess=()=>mmDB().then(ok,er);x.onerror=()=>er(x.error);return;}ok(r.result);};r.onerror=()=>er(r.error);});}
 async function paraMeusMapas(m,c,btn){if(!c)return;const tx0=btn.textContent;btn.disabled=true;btn.textContent="Copiando…";
   try{const db=await mmDB();const chave="oficial:"+c.arq;
     const ja=await new Promise(ok=>{const q=db.transaction("mapas").objectStore("mapas").getAll();q.onsuccess=()=>ok(q.result.find(x=>x.hash===chave));q.onerror=()=>ok(null);});
@@ -1080,18 +1081,23 @@ const PIN_H="7c14d3";function h(s){let x=5381;for(const c of s)x=((x<<5)+x+c.cha
 let CHAVE_TENTADA=null,ERRO_CHAVE=null;
 async function iniciar(){await carregarPontos();
   const r=await fetch("dados/mapas.json").catch(()=>null);if(!r||!r.ok){document.body.innerHTML='<div style="padding:24px">Abra o app uma vez com internet para baixar os mapas.</div>';return;}
-  CHAVE_TENTADA=COFRE.chave();try{DADOS=await COFRE.json(r);}catch(e){semChave(e);return;}await buscarSit(false);montarLista();setTimeout(()=>{carroRecolher();carroEnviar();},1500);const k=LISTA.findIndex(m=>m.id===LS.get("mapa",""));I=k>=0?k:0;desenhar();home();brHome();brFila().then(brBaixar);if(location.hash.startsWith("#ver="))verAbrir();
+  CHAVE_TENTADA=COFRE.chave();try{const d=await COFRE.json(r);/* perdeu a liberação enquanto abria */if(CHAVE_TENTADA&&!COFRE.chave())throw new Error("sem-chave");DADOS=d;}catch(e){semChave(e);return;}await buscarSit(false);montarLista();setTimeout(()=>{carroRecolher();carroEnviar();},1500);const k=LISTA.findIndex(m=>m.id===LS.get("mapa",""));I=k>=0?k:0;desenhar();home();brHome();brFila().then(brBaixar);if(location.hash.startsWith("#ver="))verAbrir();
   if(navigator.onLine)setTimeout(()=>buscarDados(true),2500);}
 function entrar(){$("#pin").style.display="none";iniciar();}
 /* mapas da empresa trancados: só abre para quem o supervisor liberou (a chave vem do servidor ao entrar) */
+const ACESSO_pode=(s,k)=>!!s&&(s.papel==="admin"||!!(s.perms&&s.perms[k]));
 function semChave(e){ERRO_CHAVE=e;const p=$("#pin");p.style.display="grid";const errada=e&&e.message==="chave";
   let ses=null;try{ses=JSON.parse(localStorage.getItem("acesso")||"null");}catch(x){}
   p.innerHTML=`<div class="box" style="max-width:380px"><b style="font-size:19px">MalhaMaps</b>
-  <div class="muted">${ses?`Você já entrou como <b>${esc(ses.nome||ses.usuario)}</b>. ${errada?"Mas a senha dos mapas cadastrada no servidor está errada. Avise o supervisor. Depois que ele corrigir, toque em Tentar de novo.":"Mas os mapas da empresa não estão liberados para o seu usuário. Fale com o supervisor."}`:(errada?"A chave dos mapas mudou ou foi retirada deste celular.":"Os mapas da empresa são só para quem o supervisor liberou.")+" Entre com o seu usuário para abrir."}</div>
-  ${ses?`<button class="btn pri" id="sc-rec" style="min-height:52px">⟳ Tentar de novo</button>`:`<button class="btn pri" id="sc-ent" style="min-height:52px">👤 Entrar com meu usuário</button>`}
-  <a class="btn" href="meusmapas.html" style="min-height:52px;display:grid;place-items:center;text-decoration:none">🗺️ Abrir só Meus mapas</a>
-  <details><summary class="muted" style="cursor:pointer">Tenho a senha da equipe</summary><div style="display:grid;gap:8px;margin-top:8px"><input id="sc-s" class="btn" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Senha da equipe" style="text-align:left"><button class="btn" id="sc-ok">Abrir</button></div></details>
+  <div class="muted">${ses?`Você entrou como <b>${esc(ses.nome||ses.usuario)}</b>. ${errada?"Mas a senha dos mapas cadastrada no servidor está errada. Avise o supervisor. Depois que ele corrigir, toque em Tentar de novo.":"Escolha o que abrir. Para liberar mais módulos, fale com o supervisor."}`:(errada?"A chave dos mapas mudou ou foi retirada deste celular.":"Os mapas da empresa são só para quem o supervisor liberou.")+" Entre com o seu usuário para abrir."}</div>
+  ${ses&&!errada?"":ses?`<button class="btn pri" id="sc-rec" style="min-height:52px">⟳ Tentar de novo</button>`:`<button class="btn pri" id="sc-ent" style="min-height:52px">👤 Entrar com meu usuário</button>`}
+  ${!ses||ACESSO_pode(ses,"meus")?`<a class="btn ${ses&&!errada?"pri":""}" href="meusmapas.html" style="min-height:52px;display:grid;place-items:center;text-decoration:none">🗺️ ${ses?"Meus mapas":"Abrir só Meus mapas"}</a>`:""}
+  ${ses&&ACESSO_pode(ses,"painel")?`<a class="btn" href="painel.html" style="min-height:52px;display:grid;place-items:center;text-decoration:none">📋 Painel de Campo</a>`:""}
+  ${ses&&ACESSO_pode(ses,"brita")?`<a class="btn" href="brita/" style="min-height:52px;display:grid;place-items:center;text-decoration:none">🚚 Entrega de brita</a>`:""}
+  ${ses&&!errada?`<button class="btn" id="sc-sair" style="min-height:44px">Sair</button>`:""}
+  <details ${ses&&!errada?`style="display:none"`:""}><summary class="muted" style="cursor:pointer">Tenho a senha da equipe</summary><div style="display:grid;gap:8px;margin-top:8px"><input id="sc-s" class="btn" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Senha da equipe" style="text-align:left"><button class="btn" id="sc-ok">Abrir</button></div></details>
   <div class="muted" id="sc-m"></div></div>`;
+  if($("#sc-sair"))$("#sc-sair").onclick=()=>{if(window.ACESSO)ACESSO.sair();};
   if($("#sc-rec"))$("#sc-rec").onclick=()=>location.reload();
   if($("#sc-ent"))$("#sc-ent").onclick=()=>{if(window.ACESSO_tela)ACESSO_tela(false);else $("#sc-m").textContent="Carregando… tente de novo em 2 segundos.";};
   $("#sc-ok").onclick=()=>{const v=senhaLimpa($("#sc-s").value);if(!v)return;try{localStorage.setItem("painel_senha",v);}catch(x){}location.reload();};}

@@ -223,7 +223,7 @@ function vincular(d) {
 /* ================= usuários do app (cada um com usuário e senha; 1 celular por usuário) ================= */
 var ABA_USU = "Usuarios";
 var COL_USU = ["id", "nome", "papel", "salt", "hash", "perms", "aparelho", "aparelho_nome", "pedido_aparelho", "bloqueado", "criado_em", "ultimo_acesso", "email", "status", "reset_codigo", "reset_ate", "reset_tent"];
-var PADRAO = { tecnico: { mapas: true, meus: true, painel: true, brita: true, depositos: true }, supervisor: { mapas: true, meus: true, painel: true, micro: true, corrigir: true, brita: true, depositos: true, rdo: true } };
+var PADRAO = { tecnico: { meus: true }, supervisor: { mapas: true, meus: true, painel: true, micro: true, corrigir: true, brita: true, depositos: true, rdo: true } };
 /* aba de usuários sempre com todas as colunas (acrescenta as que faltarem no cabeçalho) */
 function abaUsu() { var sh = aba(ABA_USU, COL_USU); var h = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
   if (h.length < COL_USU.length || COL_USU.some(function (c, i) { return h[i] !== c; })) sh.getRange(1, 1, 1, COL_USU.length).setValues([COL_USU]).setFontWeight("bold"); return sh; }

@@ -14,9 +14,9 @@ h1{margin:0;font-size:24px}h2{margin:0;font-size:17px}
 input,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:10px;width:100%}
 label.f{display:grid;gap:4px;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
 .ch{display:flex;gap:8px;align-items:center;border:1px solid var(--ln);border-radius:10px;padding:8px;cursor:pointer}
-.ch input{width:20px;height:20px;accent-color:var(--ok)}
+.ch input{flex:none;width:20px;height:20px;accent-color:var(--ok)}
 .tag{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;border:1px solid var(--ln)}
 .tag.blk{color:var(--danger);border-color:var(--danger)}.tag.ped{color:var(--and);border-color:var(--and)}
 #av{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:none;z-index:9;width:min(620px,94vw);align-items:center;gap:12px;padding:14px 16px;border-radius:14px;color:#fff;font-weight:600;background:#3A423B;box-shadow:0 6px 24px #0005}
@@ -37,7 +37,7 @@ label.f{display:grid;gap:4px;font-weight:600}
     <div id="pend"></div>
     <div class="card"><h2>Regras gerais</h2>
       <label class="ch"><input type="checkbox" id="c-ex"><span><b>Exigir login</b><br><span class="muted">Ligado: só entra quem tem usuário. Desligado: o app funciona como antes (para os testes).</span></span></label>
-      <label class="ch"><input type="checkbox" id="c-au"><span><b>Liberar automático como Técnico</b><br><span class="muted">Desligado (recomendado no começo): todo cadastro novo espera você liberar. Ligado: quem se cadastra já entra direto como Técnico.</span></span></label>
+      <label class="ch"><input type="checkbox" id="c-au"><span><b>Liberar automático como Técnico</b><br><span class="muted">Desligado (recomendado no começo): todo cadastro novo espera você liberar. Ligado: quem se cadastra já entra direto como Técnico, só com Meus mapas.</span></span></label>
       <label class="f">Senha dos mapas oficiais da equipe<input id="c-km" type="password" autocomplete="new-password" placeholder="Digite só para trocar"><span class="muted" id="c-kms"></span></label>
       <div class="muted">Com isso, quem entra com usuário recebe a senha dos mapas sozinho — ninguém precisa saber ela.</div>
       <button class="btn pri" id="c-sv">Salvar regras</button><div class="st" id="c-st" role="status"></div></div>
@@ -45,6 +45,7 @@ label.f{display:grid;gap:4px;font-weight:600}
       <div class="row"><label class="f" style="flex:1 1 180px">Nome<input id="n-nome" placeholder="Ex.: João Silva"></label><label class="f" style="flex:1 1 140px">Usuário<input id="n-usu" autocapitalize="none" placeholder="Ex.: joao"></label></div>
       <div class="row"><label class="f" style="flex:1 1 140px">Senha inicial<input id="n-sen" autocomplete="off" placeholder="mín. 4 caracteres"></label><label class="f" style="flex:1 1 140px">Papel<select id="n-pap"><option value="tecnico">Técnico</option><option value="supervisor">Supervisor</option><option value="admin">Administrador (vê tudo)</option></select></label></div>
       <div class="st at" id="n-av"></div>
+      <div id="n-md" style="display:grid;gap:8px"></div>
       <button class="btn pri" id="n-ok">Criar usuário</button></div>
     <h2 id="lt">Usuários</h2>
     <div id="lista" style="display:grid;gap:10px"></div>
@@ -66,8 +67,11 @@ async function fazer(b,enquanto,fn){if(OCUPADO){av("Espere terminar o que já es
   try{const m=await fn();if(m)av("✓ "+m,"ok");return true;}
   catch(e){if(e.senha&&$("#tudo").style.display!=="none"){K="";guardaK();tela(false);st("#k-st","A senha guardada não vale mais. Digite de novo.","erro");$("#k").focus();}av("✕ Não deu certo: "+e.message,"erro");return false;}
   finally{OCUPADO=false;bs.forEach(x=>x.disabled=false);if(b.isConnected)b.innerHTML=t;}}
-const NOMES={mapas:"Mapas da empresa",meus:"Meus mapas",painel:"Painel de Campo",micro:"Microplanejamento",corrigir:"Corrigir lançamentos",brita:"Brita (conferir)",depositos:"Brita (depósitos)",rdo:"RDO / Planejado × Executado",finalizar:"Marcar trecho pronto (carro e campo)"};
-const PADRAO={tecnico:{mapas:1,meus:1,painel:1,brita:1,depositos:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1},admin:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1}};
+const NOMES={mapas:"Mapas da empresa (ver e baixar)",meus:"Meus mapas",painel:"Painel de Campo",micro:"Microplanejamento",corrigir:"Corrigir lançamentos",brita:"Brita (conferir)",depositos:"Brita (depósitos)",rdo:"RDO / Planejado × Executado",finalizar:"Marcar trecho pronto (carro e campo)"};
+/* técnico novo: só Meus mapas. O resto é liberado módulo a módulo pelo administrador */
+const PADRAO={tecnico:{meus:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1},admin:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1}};
+const modulos=(marcados,attr)=>`<div class="chs">${Object.keys(NOMES).map(p=>`<label class="ch"><input type="checkbox" ${attr}="${p}" ${marcados&&marcados[p]?"checked":""}><span>${NOMES[p]}</span></label>`).join("")}</div>`;
+const lerMod=(raiz,attr)=>{const o={};raiz.querySelectorAll("["+attr+"]").forEach(i=>{if(i.checked)o[i.getAttribute(attr)]=true;});return o;};
 const FUNCAO={tecnico:"Técnico",supervisor:"Supervisor",admin:"Administrador"};
 let K="";try{K=JSON.parse(localStorage.getItem("brita_chave")||'""');}catch(e){}
 const srv=()=>{try{return localStorage.getItem("brita_servidor")||window.BRITA_SERVIDOR||"";}catch(e){return window.BRITA_SERVIDOR||"";}};
@@ -95,18 +99,19 @@ const achar=(j,usu)=>{const u=j.usuarios.find(x=>x.usuario===usu);if(!u)throw ne
 function montar(j,regras){if(regras||!REGRA||regra()===REGRA){$("#c-ex").checked=!!j.exigir;$("#c-au").checked=!!j.auto;$("#c-km").value="";REGRA=regra();mudou();}
   const pend=j.usuarios.filter(u=>u.status==="aguardando");
   $("#pend").innerHTML=pend.length?`<div class="card" style="border-color:var(--and)"><h2>Aguardando liberação · ${pend.length}</h2>${pend.map(u=>`<div style="display:grid;gap:6px;border-top:1px solid var(--ln);padding-top:8px" data-pd="${esc(u.usuario)}"><div><b>${esc(u.nome)}</b> <span class="muted">· ${esc(u.usuario)} · ${esc(u.email)} · ${esc(u.aparelho)}</span></div>
-    <div class="row"><select data-pp style="width:auto"><option value="tecnico" selected>Liberar como Técnico</option><option value="supervisor">Liberar como Supervisor</option></select><button class="btn pri" data-ok>Liberar</button><button class="btn dan" data-no>Recusar</button></div></div>`).join("")}</div>`:"";
+    <div class="row"><select data-pp style="width:auto"><option value="tecnico" selected>Liberar como Técnico</option><option value="supervisor">Liberar como Supervisor</option></select></div><b>Módulos que ele vai ver:</b>${modulos(PADRAO.tecnico,"data-pm")}<div class="row"><button class="btn pri" data-ok>Liberar</button><button class="btn dan" data-no>Recusar</button></div></div>`).join("")}</div>`:"";
   document.querySelectorAll("[data-pd]").forEach(c=>{const usu=c.dataset.pd;
-    c.querySelector("[data-ok]").onclick=e=>{const papel=c.querySelector("[data-pp]").value;fazer(e.currentTarget,"Liberando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,papel,status:"ativo",perms:PADRAO[papel]}}),u=achar(j,usu);if(u.status!=="ativo")throw new Error("o servidor não liberou "+u.nome+".");montar(j);destacar(usu,"Liberado agora");return u.nome+" liberado como "+(papel==="supervisor"?"Supervisor":"Técnico")+". Ele já pode entrar no app.";});};
+    c.querySelector("[data-pp]").onchange=e=>c.querySelectorAll("[data-pm]").forEach(i=>i.checked=!!PADRAO[e.target.value][i.dataset.pm]);
+    c.querySelector("[data-ok]").onclick=e=>{const papel=c.querySelector("[data-pp]").value,perms=lerMod(c,"data-pm");fazer(e.currentTarget,"Liberando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,papel,status:"ativo",perms}}),u=achar(j,usu);if(u.status!=="ativo")throw new Error("o servidor não liberou "+u.nome+".");montar(j);destacar(usu,"Liberado agora");return u.nome+" liberado como "+(papel==="supervisor"?"Supervisor":"Técnico")+". Ele já pode entrar no app.";});};
     c.querySelector("[data-no]").onclick=e=>fazer(e.currentTarget,"Recusando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,status:"recusado"}});montar(j);return "Cadastro de "+achar(j,usu).nome+" recusado.";});});
   j={...j,usuarios:j.usuarios.filter(u=>u.status!=="aguardando")};if(!$("#c-kms").textContent)$("#c-kms").textContent=j.temChaveMapas?"Já cadastrada.":"Ainda não cadastrada.";$("#lt").textContent="Usuários liberados e recusados · "+j.usuarios.length;
   $("#lista").innerHTML=j.usuarios.length?j.usuarios.map(u=>`<div class="card" data-u="${esc(u.usuario)}">
     <div class="row"><b style="flex:1">${esc(u.nome||u.usuario)}</b><span class="tag">${FUNCAO[u.papel]||"Técnico"}</span>${u.status==="recusado"?`<span class="tag blk">Recusado</span>`:""}${u.bloqueado?`<span class="tag blk">Bloqueado</span>`:""}${u.pedido?`<span class="tag ped">Pediu outro celular</span>`:""}</div>
     <div class="muted">Usuário: <b>${esc(u.usuario)}</b>${u.email?" · "+esc(u.email):""} · Celular: ${esc(u.aparelho||"ainda não entrou")}${u.ultimo?" · último acesso "+new Date(u.ultimo).toLocaleString("pt-BR"):""}${u.pedido?`<br>Tentou entrar em: ${esc(u.pedido)}`:""}</div>
-    ${u.papel==="admin"?`<div class="st ok">✓ Vê e faz tudo no programa.</div>`:""}<div class="chs" ${u.papel==="admin"?`style="display:none"`:""}>${j.perms.map(p=>`<label class="ch"><input type="checkbox" data-p="${p}" ${u.perms&&u.perms[p]?"checked":""}><span>${NOMES[p]||p}</span></label>`).join("")}</div>
-    <div class="row"><button class="btn pri" data-a="salvar" ${u.papel==="admin"?`style="display:none"`:""}>Salvar acessos</button><button class="btn" data-a="funcao">Trocar função</button><button class="btn" data-a="senha">Trocar senha</button><button class="btn" data-a="aparelho">${u.pedido?"Liberar o celular novo":"Liberar outro celular"}</button><button class="btn dan" data-a="bloq">${u.bloqueado?"Desbloquear":"Bloquear"}</button></div><div data-cf></div></div>`).join(""):`<div class="muted">Nenhum usuário ainda. Crie acima.</div>`;
+    ${u.papel==="admin"?`<div class="st ok">✓ Vê e faz tudo no programa.</div>`:""}<div style="display:${u.papel==="admin"?"none":"grid"};gap:8px"><b>Módulos liberados</b><div class="muted">Marque o que ele pode usar e clique em Salvar módulos.</div>${modulos(u.perms,"data-p")}</div>
+    <div class="row"><button class="btn pri" data-a="salvar" ${u.papel==="admin"?`style="display:none"`:""}>Salvar módulos</button><button class="btn" data-a="funcao">Trocar função</button><button class="btn" data-a="senha">Trocar senha</button><button class="btn" data-a="aparelho">${u.pedido?"Liberar o celular novo":"Liberar outro celular"}</button><button class="btn dan" data-a="bloq">${u.bloqueado?"Desbloquear":"Bloquear"}</button></div><div data-cf></div></div>`).join(""):`<div class="muted">Nenhum usuário ainda. Crie acima.</div>`;
   document.querySelectorAll("[data-u]").forEach(c=>{const u=j.usuarios.find(x=>x.usuario===c.dataset.u);
-    c.querySelector('[data-a="salvar"]').onclick=e=>{const perms={};c.querySelectorAll("[data-p]").forEach(i=>{if(i.checked)perms[i.dataset.p]=true;});fazer(e.currentTarget,"Salvando…",async()=>{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,perms}}));destacar(u.usuario,"Salvo");return "Acessos de "+u.nome+" salvos. Valem quando o celular dele pegar internet.";});};
+    c.querySelector('[data-a="salvar"]').onclick=e=>{const perms=lerMod(c,"data-p");fazer(e.currentTarget,"Salvando…",async()=>{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,perms}}));destacar(u.usuario,"Salvo");return "Módulos de "+u.nome+" salvos. Valem quando o celular dele pegar internet.";});};
     c.querySelector('[data-a="funcao"]').onclick=()=>{c.querySelector("[data-cf]").innerHTML=`<div class="row"><select data-nf style="flex:1 1 160px">${Object.keys(FUNCAO).map(f=>`<option value="${f}" ${f===u.papel?"selected":""}>${FUNCAO[f]}${f==="admin"?" (vê tudo)":""}</option>`).join("")}</select><button class="btn pri" data-ok>Salvar função</button></div><div class="muted">Os acessos passam a ser os padrões da função escolhida.</div>`;
       c.querySelector("[data-ok]").onclick=e=>{const f=c.querySelector("[data-nf]").value;fazer(e.currentTarget,"Salvando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:u.usuario,papel:f,perms:PADRAO[f]}});if(achar(j,u.usuario).papel!==f)throw new Error("o servidor não guardou a função.");montar(j);destacar(u.usuario,"Agora é "+FUNCAO[f]);return u.nome+" agora é "+FUNCAO[f]+". Vale quando o celular dele pegar internet.";});};};
     c.querySelector('[data-a="senha"]').onclick=()=>{c.querySelector("[data-cf]").innerHTML=`<div class="row"><input data-ns placeholder="Nova senha" style="flex:1 1 160px"><button class="btn pri" data-ok>Salvar senha</button></div>`;
@@ -126,11 +131,12 @@ $("#c-sv").onclick=async e=>{const km=$("#c-km").value.trim(),ok=await fazer(e.c
     const ex=$("#c-ex").checked,au=$("#c-au").checked,j=await post({a:"acesso_config",exigir:ex,auto:au,chaveMapas:km});if(!!j.exigir!==ex||!!j.auto!==au)throw new Error("o servidor não guardou as regras.");montar(j,true);confereMapas();
     return "Regras salvas. Exigir login: "+(ex?"ligado":"desligado")+". Liberar automático: "+(au?"ligado":"desligado")+".";});
   if(ok)st("#c-st","✓ Regras salvas às "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}),"ok");else st("#c-st","✕ Não salvou. Veja o aviso embaixo.","erro");};
-$("#n-pap").onchange=e=>st("#n-av",e.target.value==="admin"?"O Administrador vê tudo, inclusive os mapas da empresa. Crie só para você.":"","at");
-$("#n-ok").onclick=e=>{const p=$("#n-pap").value,u={nome:$("#n-nome").value.trim(),usuario:$("#n-usu").value.trim().toLowerCase().replace(/\s+/g,"."),senha:$("#n-sen").value.trim(),papel:p,perms:PADRAO[p]};
+const novoMod=()=>{const f=$("#n-pap").value;$("#n-md").innerHTML=f==="admin"?"":`<b>Módulos que ele vai ver:</b>${modulos(PADRAO[f],"data-nm")}`;};novoMod();
+$("#n-pap").onchange=e=>{novoMod();st("#n-av",e.target.value==="admin"?"O Administrador vê tudo, inclusive os mapas da empresa. Crie só para você.":"","at");};
+$("#n-ok").onclick=e=>{const p=$("#n-pap").value,u={nome:$("#n-nome").value.trim(),usuario:$("#n-usu").value.trim().toLowerCase().replace(/\s+/g,"."),senha:$("#n-sen").value.trim(),papel:p,perms:p==="admin"?PADRAO.admin:lerMod($("#n-md"),"data-nm")};
   if(!u.nome||!u.usuario||u.senha.length<4){av("Preencha nome, usuário e senha (mínimo 4 caracteres).","erro");return;}
   fazer(e.currentTarget,"Criando…",async()=>{const L=await post({a:"usuarios"});if(u.usuario==="admin"||L.usuarios.some(x=>x.usuario===u.usuario))throw new Error("o usuário "+u.usuario+" já existe. Escolha outro.");
-    const j=await post({a:"usuario_salvar",u});achar(j,u.usuario);montar(j);["#n-nome","#n-usu","#n-sen"].forEach(q=>$(q).value="");$("#n-pap").value="tecnico";st("#n-av","");destacar(u.usuario,"Criado agora");return "Usuário "+u.usuario+" criado. Passe o usuário e a senha para "+u.nome+".";});};
+    const j=await post({a:"usuario_salvar",u});achar(j,u.usuario);montar(j);["#n-nome","#n-usu","#n-sen"].forEach(q=>$(q).value="");$("#n-pap").value="tecnico";novoMod();st("#n-av","");destacar(u.usuario,"Criado agora");return "Usuário "+u.usuario+" criado. Passe o usuário e a senha para "+u.nome+".";});};
 if(K){st("#k-st","Entrando com a senha guardada…","at");$("#k").disabled=$("#k-ok").disabled=true;
   carregar().then(()=>st("#k-st",""),e=>{if(e.senha){K="";guardaK();}tela(false);st("#k-st","✕ "+e.message[0].toUpperCase()+e.message.slice(1),"erro");}).finally(()=>{$("#k").disabled=$("#k-ok").disabled=false;});}
 </script>

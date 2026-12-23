@@ -148,7 +148,8 @@ const contorno=c=>c==="#FFFFFF"||c==="#E0A100"?"#1E2420":"#fff";
 
 /* ================= banco do celular (IndexedDB) ================= */
 let DB;
-function abrirDB(){return new Promise((ok,er)=>{const r=indexedDB.open("meusmapas",1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore("mapas",{keyPath:"id"});const n=d.createObjectStore("notas",{keyPath:"id"});n.createIndex("mapa","mapa");};r.onsuccess=()=>ok(DB=r.result);r.onerror=()=>er(r.error);});}
+/* banco vazio, sem nada dentro, deixado por versão antiga: refaz */
+function abrirDB(){return new Promise((ok,er)=>{const r=indexedDB.open("meusmapas",1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore("mapas",{keyPath:"id"});const n=d.createObjectStore("notas",{keyPath:"id"});n.createIndex("mapa","mapa");};r.onsuccess=()=>{if(!r.result.objectStoreNames.contains("mapas")){r.result.close();const x=indexedDB.deleteDatabase("meusmapas");x.onsuccess=()=>abrirDB().then(ok,er);x.onerror=()=>er(x.error);return;}ok(DB=r.result);};r.onerror=()=>er(r.error);});}
 const tx=(st,m)=>DB.transaction(st,m||"readonly").objectStore(st);
 const pr=r=>new Promise((ok,er)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>er(r.error);});
 const dbTodos=st=>pr(tx(st).getAll());
