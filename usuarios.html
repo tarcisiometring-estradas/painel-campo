@@ -63,7 +63,7 @@ let OCUPADO=false;
 async function fazer(b,enquanto,fn){if(OCUPADO){av("Espere terminar o que já está sendo salvo.");return false;}
   OCUPADO=true;const t=b.innerHTML,bs=[...document.querySelectorAll("button")].filter(x=>!x.disabled&&!x.closest("#av"));bs.forEach(x=>x.disabled=true);b.innerHTML=`<i class="gira"></i> ${esc(enquanto)}`;
   try{const m=await fn();if(m)av("✓ "+m,"ok");return true;}
-  catch(e){av("✕ Não deu certo: "+e.message,"erro");return false;}
+  catch(e){if(e.senha&&$("#tudo").style.display!=="none"){K="";guardaK();tela(false);st("#k-st","A senha guardada não vale mais. Digite de novo.","erro");$("#k").focus();}av("✕ Não deu certo: "+e.message,"erro");return false;}
   finally{OCUPADO=false;bs.forEach(x=>x.disabled=false);if(b.isConnected)b.innerHTML=t;}}
 const NOMES={mapas:"Mapas da empresa",meus:"Meus mapas",painel:"Painel de Campo",micro:"Microplanejamento",corrigir:"Corrigir lançamentos",brita:"Brita (conferir)",depositos:"Brita (depósitos)",rdo:"RDO / Planejado × Executado",finalizar:"Marcar trecho pronto (carro e campo)"};
 const PADRAO={tecnico:{mapas:1,meus:1,painel:1,brita:1,depositos:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1}};
@@ -73,10 +73,11 @@ async function post(o){const c=new AbortController(),t=setTimeout(()=>c.abort(),
   try{r=await fetch(srv(),{method:"POST",body:JSON.stringify(Object.assign({chave:K},o)),signal:c.signal});j=await r.json();}
   catch(e){throw new Error(o.a==="usuarios"?"o servidor não respondeu. Confira a internet e tente de novo.":"o servidor não respondeu. Toque em ⟳ Atualizar lista para ver se chegou a salvar, antes de tentar de novo.");}
   finally{clearTimeout(t);}
-  if(!j.ok)throw new Error(/senha da gest/.test(j.erro||"")?"senha do administrador errada.":(j.erro||"erro no servidor."));return j;}
+  if(!j.ok){if(/senha da gest/.test(j.erro||"")){const e=new Error("senha do administrador errada.");e.senha=1;throw e;}throw new Error(j.erro||"erro no servidor.");}return j;}
 function guardaK(){try{K?localStorage.setItem("brita_chave",JSON.stringify(K)):localStorage.removeItem("brita_chave");}catch(e){}}
 function tela(dentro){$("#pede").style.display=dentro?"none":"grid";$("#tudo").style.display=dentro?"grid":"none";}
-async function carregar(){const j=await post({a:"usuarios"});tela(true);guardaK();montar(j);confereMapas();}
+/* a senha só passa a valer depois que o servidor aceita; resposta atrasada de uma tentativa antiga é ignorada */
+let VEZ=0;async function carregar(senha){const vez=++VEZ,k=senha===undefined?K:senha,j=await post({a:"usuarios",chave:k});if(vez!==VEZ)return;K=k;tela(true);guardaK();montar(j);confereMapas();}
 /* confere se a senha dos mapas abre mesmo os mapas (se estiver errada, ninguém vê os mapas da empresa) */
 let ARQ=null;async function abreMapas(senha){if(!ARQ){const r=await fetch("dados/situacao.json",{cache:"no-store"});if(!r.ok)throw new Error("rede");ARQ=await r.json();}if(!COFRE.trancado(ARQ))return true;try{await COFRE.abrir(ARQ,senha);return true;}catch(e){if(e.chave)return false;throw e;}}
 async function confereMapas(){const e=$("#c-kms");try{const r=await post({a:"entrar",usuario:"admin",senha:K,aparelho:"conferencia"});
@@ -96,7 +97,7 @@ function montar(j,regras){if(regras||!REGRA||regra()===REGRA){$("#c-ex").checked
   document.querySelectorAll("[data-pd]").forEach(c=>{const usu=c.dataset.pd;
     c.querySelector("[data-ok]").onclick=e=>{const papel=c.querySelector("[data-pp]").value;fazer(e.currentTarget,"Liberando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,papel,status:"ativo",perms:PADRAO[papel]}}),u=achar(j,usu);if(u.status!=="ativo")throw new Error("o servidor não liberou "+u.nome+".");montar(j);destacar(usu,"Liberado agora");return u.nome+" liberado como "+(papel==="supervisor"?"Supervisor":"Técnico")+". Ele já pode entrar no app.";});};
     c.querySelector("[data-no]").onclick=e=>fazer(e.currentTarget,"Recusando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,status:"recusado"}});montar(j);return "Cadastro de "+achar(j,usu).nome+" recusado.";});});
-  j={...j,usuarios:j.usuarios.filter(u=>u.status!=="aguardando")};if(!$("#c-kms").textContent)$("#c-kms").textContent=j.temChaveMapas?"Já cadastrada.":"Ainda não cadastrada.";$("#lt").textContent="Usuários · "+j.usuarios.length;
+  j={...j,usuarios:j.usuarios.filter(u=>u.status!=="aguardando")};if(!$("#c-kms").textContent)$("#c-kms").textContent=j.temChaveMapas?"Já cadastrada.":"Ainda não cadastrada.";$("#lt").textContent="Usuários liberados e recusados · "+j.usuarios.length;
   $("#lista").innerHTML=j.usuarios.length?j.usuarios.map(u=>`<div class="card" data-u="${esc(u.usuario)}">
     <div class="row"><b style="flex:1">${esc(u.nome||u.usuario)}</b><span class="tag">${u.papel==="supervisor"?"Supervisor":"Técnico"}</span>${u.status==="recusado"?`<span class="tag blk">Recusado</span>`:""}${u.bloqueado?`<span class="tag blk">Bloqueado</span>`:""}${u.pedido?`<span class="tag ped">Pediu outro celular</span>`:""}</div>
     <div class="muted">Usuário: <b>${esc(u.usuario)}</b>${u.email?" · "+esc(u.email):""} · Celular: ${esc(u.aparelho||"ainda não entrou")}${u.ultimo?" · último acesso "+new Date(u.ultimo).toLocaleString("pt-BR"):""}${u.pedido?`<br>Tentou entrar em: ${esc(u.pedido)}`:""}</div>
@@ -111,11 +112,11 @@ function montar(j,regras){if(regras||!REGRA||regra()===REGRA){$("#c-ex").checked
     c.querySelector('[data-a="bloq"]').onclick=()=>{c.querySelector("[data-cf]").innerHTML=`<div class="row"><span class="muted" style="flex:1">${u.bloqueado?"Desbloquear":"Bloquear"} ${esc(u.nome)}?${u.bloqueado?"":" Ele sai do app na próxima vez que pegar internet."}</span><button class="btn ${u.bloqueado?"pri":"dan"}" data-ok>Sim</button></div>`;
       c.querySelector("[data-ok]").onclick=e=>fazer(e.currentTarget,"Salvando…",async()=>{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,bloqueado:!u.bloqueado}}));destacar(u.usuario,u.bloqueado?"Desbloqueado":"Bloqueado");return u.nome+(u.bloqueado?" desbloqueado.":" bloqueado.");});};});}
 async function entrar(){if(OCUPADO)return;const v=$("#k").value.trim();if(!v){st("#k-st","✕ Digite a senha.","erro");return;}
-  K=v;st("#k-st","Conferindo a senha…","at");let erro="";await fazer($("#k-ok"),"Conferindo…",async()=>{try{await carregar();}catch(e){erro=e.message;throw e;}return "Senha certa. Você está como administrador.";});
-  if(erro){K="";st("#k-st","✕ "+erro[0].toUpperCase()+erro.slice(1),"erro");}else{$("#k").value="";st("#k-st","");}}
+  st("#k-st","Conferindo a senha…","at");let erro="";await fazer($("#k-ok"),"Conferindo…",async()=>{try{await carregar(v);}catch(e){erro=e.message;throw e;}return "Senha certa. Você está como administrador.";});
+  if(erro){st("#k-st","✕ "+erro[0].toUpperCase()+erro.slice(1),"erro");}else{$("#k").value="";st("#k-st","");}}
 $("#k-ok").onclick=entrar;$("#k").onkeydown=e=>{if(e.key==="Enter")entrar();};
 $("#b-at").onclick=e=>fazer(e.currentTarget,"Atualizando…",async()=>{await carregar();return "Lista atualizada.";});
-$("#b-sair").onclick=()=>{K="";guardaK();tela(false);};
+$("#b-sair").onclick=()=>{VEZ++;K="";guardaK();tela(false);};
 $("#c-sv").onclick=async e=>{const km=$("#c-km").value.trim(),ok=await fazer(e.currentTarget,"Salvando…",async()=>{
     if(km){let abre;try{abre=await abreMapas(km);}catch(x){throw new Error("não consegui conferir a senha dos mapas agora. Nada foi mudado.");}if(!abre)throw new Error("essa senha não abre os mapas da empresa, então nada foi mudado. Para salvar só as regras, deixe o campo da senha dos mapas vazio.");}
     const ex=$("#c-ex").checked,au=$("#c-au").checked,j=await post({a:"acesso_config",exigir:ex,auto:au,chaveMapas:km});if(!!j.exigir!==ex||!!j.auto!==au)throw new Error("o servidor não guardou as regras.");montar(j,true);confereMapas();
@@ -125,6 +126,7 @@ $("#n-ok").onclick=e=>{const p=$("#n-pap").value,u={nome:$("#n-nome").value.trim
   if(!u.nome||!u.usuario||u.senha.length<4){av("Preencha nome, usuário e senha (mínimo 4 caracteres).","erro");return;}
   fazer(e.currentTarget,"Criando…",async()=>{const L=await post({a:"usuarios"});if(u.usuario==="admin"||L.usuarios.some(x=>x.usuario===u.usuario))throw new Error("o usuário "+u.usuario+" já existe. Escolha outro.");
     const j=await post({a:"usuario_salvar",u});achar(j,u.usuario);montar(j);["#n-nome","#n-usu","#n-sen"].forEach(q=>$(q).value="");destacar(u.usuario,"Criado agora");return "Usuário "+u.usuario+" criado. Passe o usuário e a senha para "+u.nome+".";});};
-if(K){st("#k-st","Entrando com a senha guardada…","at");carregar().then(()=>st("#k-st",""),e=>{st("#k-st","✕ "+e.message[0].toUpperCase()+e.message.slice(1),"erro");tela(false);});}
+if(K){st("#k-st","Entrando com a senha guardada…","at");$("#k").disabled=$("#k-ok").disabled=true;
+  carregar().then(()=>st("#k-st",""),e=>{if(e.senha){K="";guardaK();}tela(false);st("#k-st","✕ "+e.message[0].toUpperCase()+e.message.slice(1),"erro");}).finally(()=>{$("#k").disabled=$("#k-ok").disabled=false;});}
 </script>
 </body></html>
