@@ -43,7 +43,8 @@ label.f{display:grid;gap:4px;font-weight:600}
       <button class="btn pri" id="c-sv">Salvar regras</button><div class="st" id="c-st" role="status"></div></div>
     <div class="card"><h2>Novo usuário</h2>
       <div class="row"><label class="f" style="flex:1 1 180px">Nome<input id="n-nome" placeholder="Ex.: João Silva"></label><label class="f" style="flex:1 1 140px">Usuário<input id="n-usu" autocapitalize="none" placeholder="Ex.: joao"></label></div>
-      <div class="row"><label class="f" style="flex:1 1 140px">Senha inicial<input id="n-sen" placeholder="mín. 4 caracteres"></label><label class="f" style="flex:1 1 140px">Papel<select id="n-pap"><option value="tecnico">Técnico</option><option value="supervisor">Supervisor</option></select></label></div>
+      <div class="row"><label class="f" style="flex:1 1 140px">Senha inicial<input id="n-sen" autocomplete="off" placeholder="mín. 4 caracteres"></label><label class="f" style="flex:1 1 140px">Papel<select id="n-pap"><option value="tecnico">Técnico</option><option value="supervisor">Supervisor</option><option value="admin">Administrador (vê tudo)</option></select></label></div>
+      <div class="st at" id="n-av"></div>
       <button class="btn pri" id="n-ok">Criar usuário</button></div>
     <h2 id="lt">Usuários</h2>
     <div id="lista" style="display:grid;gap:10px"></div>
@@ -66,7 +67,8 @@ async function fazer(b,enquanto,fn){if(OCUPADO){av("Espere terminar o que já es
   catch(e){if(e.senha&&$("#tudo").style.display!=="none"){K="";guardaK();tela(false);st("#k-st","A senha guardada não vale mais. Digite de novo.","erro");$("#k").focus();}av("✕ Não deu certo: "+e.message,"erro");return false;}
   finally{OCUPADO=false;bs.forEach(x=>x.disabled=false);if(b.isConnected)b.innerHTML=t;}}
 const NOMES={mapas:"Mapas da empresa",meus:"Meus mapas",painel:"Painel de Campo",micro:"Microplanejamento",corrigir:"Corrigir lançamentos",brita:"Brita (conferir)",depositos:"Brita (depósitos)",rdo:"RDO / Planejado × Executado",finalizar:"Marcar trecho pronto (carro e campo)"};
-const PADRAO={tecnico:{mapas:1,meus:1,painel:1,brita:1,depositos:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1}};
+const PADRAO={tecnico:{mapas:1,meus:1,painel:1,brita:1,depositos:1},supervisor:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1},admin:{mapas:1,meus:1,painel:1,micro:1,corrigir:1,brita:1,depositos:1,rdo:1,finalizar:1}};
+const FUNCAO={tecnico:"Técnico",supervisor:"Supervisor",admin:"Administrador"};
 let K="";try{K=JSON.parse(localStorage.getItem("brita_chave")||'""');}catch(e){}
 const srv=()=>{try{return localStorage.getItem("brita_servidor")||window.BRITA_SERVIDOR||"";}catch(e){return window.BRITA_SERVIDOR||"";}};
 async function post(o){const c=new AbortController(),t=setTimeout(()=>c.abort(),45000);let r,j;
@@ -99,10 +101,10 @@ function montar(j,regras){if(regras||!REGRA||regra()===REGRA){$("#c-ex").checked
     c.querySelector("[data-no]").onclick=e=>fazer(e.currentTarget,"Recusando…",async()=>{const j=await post({a:"usuario_salvar",u:{usuario:usu,status:"recusado"}});montar(j);return "Cadastro de "+achar(j,usu).nome+" recusado.";});});
   j={...j,usuarios:j.usuarios.filter(u=>u.status!=="aguardando")};if(!$("#c-kms").textContent)$("#c-kms").textContent=j.temChaveMapas?"Já cadastrada.":"Ainda não cadastrada.";$("#lt").textContent="Usuários liberados e recusados · "+j.usuarios.length;
   $("#lista").innerHTML=j.usuarios.length?j.usuarios.map(u=>`<div class="card" data-u="${esc(u.usuario)}">
-    <div class="row"><b style="flex:1">${esc(u.nome||u.usuario)}</b><span class="tag">${u.papel==="supervisor"?"Supervisor":"Técnico"}</span>${u.status==="recusado"?`<span class="tag blk">Recusado</span>`:""}${u.bloqueado?`<span class="tag blk">Bloqueado</span>`:""}${u.pedido?`<span class="tag ped">Pediu outro celular</span>`:""}</div>
+    <div class="row"><b style="flex:1">${esc(u.nome||u.usuario)}</b><span class="tag">${FUNCAO[u.papel]||"Técnico"}</span>${u.status==="recusado"?`<span class="tag blk">Recusado</span>`:""}${u.bloqueado?`<span class="tag blk">Bloqueado</span>`:""}${u.pedido?`<span class="tag ped">Pediu outro celular</span>`:""}</div>
     <div class="muted">Usuário: <b>${esc(u.usuario)}</b>${u.email?" · "+esc(u.email):""} · Celular: ${esc(u.aparelho||"ainda não entrou")}${u.ultimo?" · último acesso "+new Date(u.ultimo).toLocaleString("pt-BR"):""}${u.pedido?`<br>Tentou entrar em: ${esc(u.pedido)}`:""}</div>
-    <div class="chs">${j.perms.map(p=>`<label class="ch"><input type="checkbox" data-p="${p}" ${u.perms&&u.perms[p]?"checked":""}><span>${NOMES[p]||p}</span></label>`).join("")}</div>
-    <div class="row"><button class="btn pri" data-a="salvar">Salvar acessos</button><button class="btn" data-a="senha">Trocar senha</button><button class="btn" data-a="aparelho">${u.pedido?"Liberar o celular novo":"Liberar outro celular"}</button><button class="btn dan" data-a="bloq">${u.bloqueado?"Desbloquear":"Bloquear"}</button></div><div data-cf></div></div>`).join(""):`<div class="muted">Nenhum usuário ainda. Crie acima.</div>`;
+    ${u.papel==="admin"?`<div class="st ok">✓ Vê e faz tudo no programa.</div>`:""}<div class="chs" ${u.papel==="admin"?`style="display:none"`:""}>${j.perms.map(p=>`<label class="ch"><input type="checkbox" data-p="${p}" ${u.perms&&u.perms[p]?"checked":""}><span>${NOMES[p]||p}</span></label>`).join("")}</div>
+    <div class="row"><button class="btn pri" data-a="salvar" ${u.papel==="admin"?`style="display:none"`:""}>Salvar acessos</button><button class="btn" data-a="senha">Trocar senha</button><button class="btn" data-a="aparelho">${u.pedido?"Liberar o celular novo":"Liberar outro celular"}</button><button class="btn dan" data-a="bloq">${u.bloqueado?"Desbloquear":"Bloquear"}</button></div><div data-cf></div></div>`).join(""):`<div class="muted">Nenhum usuário ainda. Crie acima.</div>`;
   document.querySelectorAll("[data-u]").forEach(c=>{const u=j.usuarios.find(x=>x.usuario===c.dataset.u);
     c.querySelector('[data-a="salvar"]').onclick=e=>{const perms={};c.querySelectorAll("[data-p]").forEach(i=>{if(i.checked)perms[i.dataset.p]=true;});fazer(e.currentTarget,"Salvando…",async()=>{montar(await post({a:"usuario_salvar",u:{usuario:u.usuario,perms}}));destacar(u.usuario,"Salvo");return "Acessos de "+u.nome+" salvos. Valem quando o celular dele pegar internet.";});};
     c.querySelector('[data-a="senha"]').onclick=()=>{c.querySelector("[data-cf]").innerHTML=`<div class="row"><input data-ns placeholder="Nova senha" style="flex:1 1 160px"><button class="btn pri" data-ok>Salvar senha</button></div>`;
@@ -122,10 +124,11 @@ $("#c-sv").onclick=async e=>{const km=$("#c-km").value.trim(),ok=await fazer(e.c
     const ex=$("#c-ex").checked,au=$("#c-au").checked,j=await post({a:"acesso_config",exigir:ex,auto:au,chaveMapas:km});if(!!j.exigir!==ex||!!j.auto!==au)throw new Error("o servidor não guardou as regras.");montar(j,true);confereMapas();
     return "Regras salvas. Exigir login: "+(ex?"ligado":"desligado")+". Liberar automático: "+(au?"ligado":"desligado")+".";});
   if(ok)st("#c-st","✓ Regras salvas às "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}),"ok");else st("#c-st","✕ Não salvou. Veja o aviso embaixo.","erro");};
+$("#n-pap").onchange=e=>st("#n-av",e.target.value==="admin"?"O Administrador vê tudo, inclusive os mapas da empresa. Crie só para você.":"","at");
 $("#n-ok").onclick=e=>{const p=$("#n-pap").value,u={nome:$("#n-nome").value.trim(),usuario:$("#n-usu").value.trim().toLowerCase().replace(/\s+/g,"."),senha:$("#n-sen").value.trim(),papel:p,perms:PADRAO[p]};
   if(!u.nome||!u.usuario||u.senha.length<4){av("Preencha nome, usuário e senha (mínimo 4 caracteres).","erro");return;}
   fazer(e.currentTarget,"Criando…",async()=>{const L=await post({a:"usuarios"});if(u.usuario==="admin"||L.usuarios.some(x=>x.usuario===u.usuario))throw new Error("o usuário "+u.usuario+" já existe. Escolha outro.");
-    const j=await post({a:"usuario_salvar",u});achar(j,u.usuario);montar(j);["#n-nome","#n-usu","#n-sen"].forEach(q=>$(q).value="");destacar(u.usuario,"Criado agora");return "Usuário "+u.usuario+" criado. Passe o usuário e a senha para "+u.nome+".";});};
+    const j=await post({a:"usuario_salvar",u});achar(j,u.usuario);montar(j);["#n-nome","#n-usu","#n-sen"].forEach(q=>$(q).value="");$("#n-pap").value="tecnico";st("#n-av","");destacar(u.usuario,"Criado agora");return "Usuário "+u.usuario+" criado. Passe o usuário e a senha para "+u.nome+".";});};
 if(K){st("#k-st","Entrando com a senha guardada…","at");$("#k").disabled=$("#k-ok").disabled=true;
   carregar().then(()=>st("#k-st",""),e=>{if(e.senha){K="";guardaK();}tela(false);st("#k-st","✕ "+e.message[0].toUpperCase()+e.message.slice(1),"erro");}).finally(()=>{$("#k").disabled=$("#k-ok").disabled=false;});}
 </script>
